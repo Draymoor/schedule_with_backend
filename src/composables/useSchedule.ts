@@ -1,11 +1,15 @@
 import { useQuery } from '@tanstack/vue-query'
 import type { Ref } from 'vue'
 
+import { useSession } from './useSession.ts'
+
 import type { ScheduleResponse } from '../types/schedule.ts'
 
 export function useSchedule (date: Ref<string>) {
-  return useQuery({
-    queryKey: ['schedule', date],
+  const { user, ready } = useSession()
+  const query = useQuery({
+    queryKey: ['schedule', () => user.value?.id ?? null, date],
+    enabled: ready,
     queryFn: async ({ signal }): Promise<ScheduleResponse> => {
       const query = new URLSearchParams({ date: date.value })
       const response = await fetch(`/api/schedule?${query}`, { signal })
@@ -15,4 +19,11 @@ export function useSchedule (date: Ref<string>) {
     },
     retry: false,
   })
+
+  return {
+    schedule: query.data,
+    loading: query.isPending,
+    error: query.error,
+    refresh: query.refetch,
+  }
 }

@@ -1,17 +1,29 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import AppHeader from '../components/AppHeader.vue'
 import WeekNavigation from '../components/WeekNavigation.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
 import EventDetails from '../components/EventDetails.vue'
-import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton } from '../components/index.ts'
+import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner } from '../components/index.ts'
 
 import { useSchedule } from '../composables/useSchedule.ts'
+import { useSession } from '../composables/useSession.ts'
 import { today } from '../lib/calendar.ts'
 
 import type { ScheduleEvent } from '../types/schedule.ts'
 
+const router = useRouter()
+const {
+  user,
+  loading: sessionLoading,
+  pending: sessionPending,
+  error: sessionError,
+  refresh: refreshSession,
+  logout,
+  logoutError,
+} = useSession()
 const selectedDate = ref(today())
 const selectedEvent = ref<ScheduleEvent | null>(null)
 const detailsOpen = ref(false)
@@ -19,7 +31,12 @@ const filtersOpen = ref(false)
 const search = ref('')
 const roomId = ref('')
 
-const { data: schedule, isPending, isError, refetch } = useSchedule(selectedDate)
+const {
+  schedule,
+  loading: scheduleLoading,
+  error: scheduleError,
+  refresh: refreshSchedule,
+} = useSchedule(selectedDate)
 const rooms = computed(() => schedule.value?.rooms ?? [])
 const roomOptions = computed(() => [
   { value: '', label: 'Все аудитории' },
@@ -50,7 +67,20 @@ function openEvent (event: ScheduleEvent) {
 
 <template>
   <main class="schedule-page">
-    <AppHeader />
+    <AppHeader
+      :user="user"
+      :loading="sessionLoading"
+      :pending="sessionPending"
+      @login="router.push({ name: 'login' })"
+      @logout="logout()"
+    />
+    <UiBanner
+      v-if="logoutError"
+      state="error"
+      :text="logoutError.message"
+      action-label="Повторить выход"
+      @action="logout()"
+    />
     <WeekNavigation v-model="selectedDate" />
     <div class="schedule-toolbar">
       <span>Аудитории</span>
@@ -72,21 +102,29 @@ function openEvent (event: ScheduleEvent) {
         @select="openEvent"
       />
       <div
-        v-if="isPending || isError || !visibleEvents.length"
+        v-if="sessionError || scheduleLoading || scheduleError || !visibleEvents.length"
         class="schedule-empty"
       >
         <UiEmptyState
-          v-if="isPending"
+          v-if="sessionError"
+          title="Не удалось проверить сессию"
+          description="Попробуйте подключиться ещё раз."
+          icon="alert-triangle"
+          action-label="Повторить"
+          @action="refreshSession()"
+        />
+        <UiEmptyState
+          v-else-if="scheduleLoading"
           title="Загружаем расписание"
           description="Получаем аудитории и события за выбранный день."
         />
         <UiEmptyState
-          v-else-if="isError"
+          v-else-if="scheduleError"
           title="Не удалось загрузить расписание"
           description="Проверьте подключение и попробуйте ещё раз."
           icon="alert-triangle"
           action-label="Повторить"
-          @action="refetch()"
+          @action="refreshSchedule()"
         />
         <template v-else>
           <UiEmptyState
