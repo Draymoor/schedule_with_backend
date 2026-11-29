@@ -7,32 +7,34 @@ import ScheduleGrid from '../components/ScheduleGrid.vue'
 import EventDetails from '../components/EventDetails.vue'
 import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton } from '../components/index.ts'
 
-import { demoDate, events, rooms } from '../data/schedule.ts'
+import { useSchedule } from '../composables/useSchedule.ts'
+import { today } from '../lib/calendar.ts'
 
 import type { ScheduleEvent } from '../types/schedule.ts'
 
-const selectedDate = ref(demoDate)
+const selectedDate = ref(today())
 const selectedEvent = ref<ScheduleEvent | null>(null)
 const detailsOpen = ref(false)
 const filtersOpen = ref(false)
 const search = ref('')
 const roomId = ref('')
 
-const roomOptions = [
+const { data: schedule, isPending, isError, refetch } = useSchedule(selectedDate)
+const rooms = computed(() => schedule.value?.rooms ?? [])
+const roomOptions = computed(() => [
   { value: '', label: 'Все аудитории' },
-  ...rooms.map(room => ({ value: room.id, label: room.name })),
-]
+  ...rooms.value.map(room => ({ value: room.id, label: room.name })),
+])
 const filterCount = computed(() => Number(!!search.value.trim()) + Number(!!roomId.value))
-const visibleRooms = computed(() => rooms.filter(room => !roomId.value || room.id === roomId.value))
+const visibleRooms = computed(() => rooms.value.filter(room => !roomId.value || room.id === roomId.value))
 const visibleEvents = computed(() => {
   const query = search.value.trim().toLocaleLowerCase('ru')
-  return events.filter(event =>
-    event.date === selectedDate.value &&
+  return (schedule.value?.events ?? []).filter(event =>
     (!roomId.value || event.roomId === roomId.value) &&
     `${event.title} ${event.responsible}`.toLocaleLowerCase('ru').includes(query)
   )
 })
-const selectedRoom = computed(() => rooms.find(room => room.id === selectedEvent.value?.roomId))
+const selectedRoom = computed(() => rooms.value.find(room => room.id === selectedEvent.value?.roomId))
 
 function resetFilters () {
   search.value = ''
@@ -46,7 +48,7 @@ function openEvent (event: ScheduleEvent) {
 
 function handleEmptyAction () {
   if (filterCount.value) resetFilters()
-  else selectedDate.value = demoDate
+  else selectedDate.value = today()
 }
 </script>
 
@@ -68,15 +70,30 @@ function handleEmptyAction () {
     </div>
     <div class="schedule-body">
       <ScheduleGrid
+        v-if="schedule"
         :rooms="visibleRooms"
         :events="visibleEvents"
         @select="openEvent"
       />
       <div
-        v-if="!visibleEvents.length"
+        v-if="isPending || isError || !visibleEvents.length"
         class="schedule-empty"
       >
         <UiEmptyState
+          v-if="isPending"
+          title="Загружаем расписание"
+          description="Получаем аудитории и события за выбранный день."
+        />
+        <UiEmptyState
+          v-else-if="isError"
+          title="Не удалось загрузить расписание"
+          description="Проверьте подключение и попробуйте ещё раз."
+          icon="alert-triangle"
+          action-label="Повторить"
+          @action="refetch()"
+        />
+        <UiEmptyState
+          v-else
           :title="filterCount ? 'Мероприятия не найдены' : 'На этот день мероприятий нет'"
           :description="filterCount ? 'Попробуйте изменить условия поиска.' : 'Выберите другой день или вернитесь к сегодняшнему расписанию.'"
           :icon="filterCount ? 'funnel' : 'calendar'"
