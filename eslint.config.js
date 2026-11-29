@@ -11,6 +11,9 @@ export default [
   ...vue.configs['flat/recommended'],
   {
     files: ['**/*.vue'],
+    rules: {
+      'vue/require-default-prop': 'off',
+    },
     languageOptions: {
       parserOptions: {
         parser: plugins['typescript-eslint'].parser,

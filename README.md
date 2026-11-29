@@ -1,5 +1,15 @@
-# Vue 3 + TypeScript + Vite
+# Хронограф
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+Упрощённый клиент на Vue 3 и TypeScript.
 
-Learn more about the recommended Project Setup and IDE Support in the [Vue Docs TypeScript Guide](https://vuejs.org/guide/typescript/overview.html#project-setup).
+Запуск: `pnpm install`, затем `pnpm dev`.
+
+Демо компонентов доступно по `/components`. Главная страница перенаправляет на демо.
+Примеры работают с локальными данными, без запросов к API.
+
+- `pnpm lint` — проверка кода.
+- `pnpm build` — проверка типов и сборка.
+- `pnpm preview` — просмотр сборки.
+
+Маршруты находятся в `src/router.ts`, компоненты — в `src/components`,
+демо-страница — в `src/pages/ComponentsPage.vue`.
