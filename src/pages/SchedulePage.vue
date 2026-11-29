@@ -46,10 +46,6 @@ function openEvent (event: ScheduleEvent) {
   detailsOpen.value = true
 }
 
-function handleEmptyAction () {
-  if (filterCount.value) resetFilters()
-  else selectedDate.value = today()
-}
 </script>
 
 <template>
@@ -92,14 +88,24 @@ function handleEmptyAction () {
           action-label="Повторить"
           @action="refetch()"
         />
-        <UiEmptyState
-          v-else
-          :title="filterCount ? 'Мероприятия не найдены' : 'На этот день мероприятий нет'"
-          :description="filterCount ? 'Попробуйте изменить условия поиска.' : 'Выберите другой день или вернитесь к сегодняшнему расписанию.'"
-          :icon="filterCount ? 'funnel' : 'calendar'"
-          :action-label="filterCount ? 'Сбросить фильтры' : 'Сегодня'"
-          @action="handleEmptyAction"
-        />
+        <template v-else>
+          <UiEmptyState
+            v-if="filterCount"
+            title="Мероприятия не найдены"
+            description="Попробуйте изменить условия поиска."
+            icon="funnel"
+            action-label="Сбросить фильтры"
+            @action="resetFilters"
+          />
+          <UiEmptyState
+            v-else
+            title="На этот день мероприятий нет"
+            description="Выберите другой день или вернитесь к сегодняшнему расписанию."
+            icon="calendar"
+            action-label="Сегодня"
+            @action="selectedDate = today()"
+          />
+        </template>
       </div>
     </div>
   </main>
