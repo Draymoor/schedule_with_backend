@@ -8,7 +8,7 @@ const props = withDefaults(
   defineProps<{
     label: string
     type?:
-      'text' | 'email' | 'password' | 'date' | 'time' | 'select' | 'textarea'
+      'text' | 'email' | 'password' | 'date' | 'select' | 'textarea'
     options?: ReadonlyArray<{
       value: string
       label: string

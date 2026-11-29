@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
-import { UiField, UiCheckbox, UiTagField } from '../index.ts'
+
+import { UiField, UiTimeField, UiCheckbox, UiTagField } from '../index.ts'
 
 const form = reactive({
   title: 'Научный семинар',
@@ -8,6 +9,7 @@ const form = reactive({
   password: 'demo-password',
   date: '',
   time: '10:00',
+  endTime: '24:00',
   room: '',
   description: '',
 })
@@ -27,7 +29,7 @@ const rooms = [
   >
     <header class="demo-section__header">
       <h2>Поля и формы</h2>
-      <p>UiField · UiCheckbox · UiTagField</p>
+      <p>UiField · UiTimeField · UiCheckbox · UiTagField</p>
     </header>
     <div class="demo-field-grid">
       <UiField
@@ -59,10 +61,22 @@ const rooms = [
         label="Дата"
         type="date"
       />
-      <UiField
+      <UiTimeField
         v-model="form.time"
-        label="Время"
-        type="time"
+        label="Начало"
+        hint="Можно ввести 9:30 или 0930"
+        required
+      />
+      <UiTimeField
+        v-model="form.endTime"
+        label="Окончание"
+        hint="24:00 — конец выбранного дня"
+        required
+      />
+      <UiTimeField
+        label="Недоступное время"
+        model-value="24:00"
+        disabled
       />
       <UiField
         label="Поле с ошибкой"
@@ -114,6 +128,7 @@ const rooms = [
     </div>
     <div class="demo-result">
       <span>{{ form.title || 'Без названия' }}</span>
+      <span>Время: {{ form.time || '—' }}–{{ form.endTime || '—' }}</span>
       <span>Аудитория: {{ form.room || 'не выбрана' }} · В расписании: {{ checked ? 'да' : 'нет' }}</span>
     </div>
   </section>
