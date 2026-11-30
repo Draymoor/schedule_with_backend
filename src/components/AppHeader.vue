@@ -15,6 +15,7 @@ const props = defineProps<{
   user: User | null
   loading?: boolean
   pending?: boolean
+  offline?: boolean
 }>()
 defineEmits<{ login: []; logout: [] }>()
 const roles = {
@@ -72,7 +73,7 @@ const initial = computed(
       v-else
       type="button"
       class="app-header__login"
-      :disabled="pending"
+      :disabled="pending || offline"
       @click="$emit('login')"
     >
       Войти

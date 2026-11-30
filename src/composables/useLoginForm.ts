@@ -1,7 +1,9 @@
 import { computed, ref } from 'vue'
+import { storeToRefs } from 'pinia'
 import { z } from 'zod'
 
-import { SessionError, useSession } from './useSession.ts'
+import { SessionError, useSessionStore } from '../stores/session.ts'
+import { useConnectionStore } from '../stores/connection.ts'
 
 import type { LoginCredentials } from '../types/session.ts'
 
@@ -11,12 +13,18 @@ const loginSchema = z.object({
 })
 
 export function useLoginForm () {
-  const session = useSession()
+  const session = useSessionStore()
+  const { pending, loginError } = storeToRefs(session)
+  const { offline } = storeToRefs(useConnectionStore())
+
+  if (!pending.value) session.resetLogin()
+
   const username = ref('')
   const password = ref('')
+
   const fieldErrors = ref<Partial<Record<keyof LoginCredentials, string>>>({})
   const credentialsInvalid = computed(() =>
-    session.loginError.value instanceof SessionError && session.loginError.value.status === 401
+    loginError.value instanceof SessionError && loginError.value.status === 401
   )
 
   function clearErrors () {
@@ -25,7 +33,7 @@ export function useLoginForm () {
   }
 
   async function submit (): Promise<boolean> {
-    if (session.pending.value) return false
+    if (pending.value || offline.value) return false
 
     clearErrors()
     const result = loginSchema.safeParse({ login: username.value, password: password.value })
@@ -49,8 +57,10 @@ export function useLoginForm () {
   return {
     username,
     password,
-    pending: session.pending,
-    error: computed(() => session.loginError.value?.message ?? ''),
+    pending,
+    offline,
+    disabled: computed(() => pending.value || offline.value),
+    error: computed(() => loginError.value?.message ?? ''),
     fieldErrors,
     credentialsInvalid,
     clearErrors,

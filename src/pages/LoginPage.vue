@@ -3,14 +3,20 @@ import { useRouter } from 'vue-router'
 
 import UiButton from '../components/UiButton.vue'
 import UiField from '../components/UiField.vue'
+import UiBanner from '../components/UiBanner.vue'
 
 import { useLoginForm } from '../composables/useLoginForm.ts'
+import { useConnectionStore } from '../stores/connection.ts'
 
 const router = useRouter()
+const { retry: retryConnection } = useConnectionStore()
+
 const {
   username,
   password,
   pending,
+  offline,
+  disabled,
   error,
   fieldErrors,
   credentialsInvalid,
@@ -19,7 +25,9 @@ const {
 } = useLoginForm()
 
 async function login () {
-  if (!(await submit())) return
+  const success = await submit()
+  if (!success) return
+
   await router.replace({ name: 'schedule' })
 }
 </script>
@@ -31,6 +39,13 @@ async function login () {
         <h1>Вход</h1>
         <p>Расписание мероприятий</p>
       </header>
+      <UiBanner
+        v-if="offline"
+        state="offline"
+        text="Для входа нужно подключение к сети."
+        action-label="Подключиться"
+        @action="retryConnection"
+      />
       <form
         class="login-page__form"
         novalidate
@@ -42,7 +57,7 @@ async function login () {
           label="Логин"
           autocomplete="username"
           placeholder="Ваш логин"
-          :disabled="pending"
+          :disabled="disabled"
           :error="fieldErrors.login"
           :invalid="credentialsInvalid"
           required
@@ -53,7 +68,7 @@ async function login () {
           type="password"
           autocomplete="current-password"
           placeholder="••••••••"
-          :disabled="pending"
+          :disabled="disabled"
           :error="fieldErrors.password"
           :invalid="credentialsInvalid"
           required
@@ -67,6 +82,7 @@ async function login () {
         <UiButton
           type="submit"
           :loading="pending"
+          :disabled="disabled"
         >
           {{ pending ? 'Вход…' : 'Войти' }}
         </UiButton>

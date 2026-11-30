@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { storeToRefs } from 'pinia'
+import { DateTime } from 'luxon'
 
 import AppHeader from '../components/AppHeader.vue'
 import WeekNavigation from '../components/WeekNavigation.vue'
@@ -9,23 +11,28 @@ import EventDetails from '../components/EventDetails.vue'
 import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner } from '../components/index.ts'
 
 import { useSchedule } from '../composables/useSchedule.ts'
-import { useSession } from '../composables/useSession.ts'
+import { useSessionStore } from '../stores/session.ts'
+import { useConnectionStore } from '../stores/connection.ts'
 import { today } from '../lib/calendar.ts'
 
 import type { ScheduleEvent } from '../types/schedule.ts'
 
 const router = useRouter()
+const { retry: retryConnection } = useConnectionStore()
+
+const session = useSessionStore()
+const { refresh: refreshSession, logout } = session
 const {
   user,
   loading: sessionLoading,
   pending: sessionPending,
   error: sessionError,
-  refresh: refreshSession,
-  logout,
   logoutError,
-} = useSession()
+} = storeToRefs(session)
+
 const selectedDate = ref(today())
 const selectedEvent = ref<ScheduleEvent | null>(null)
+
 const detailsOpen = ref(false)
 const filtersOpen = ref(false)
 const search = ref('')
@@ -33,15 +40,24 @@ const roomId = ref('')
 
 const {
   schedule,
+  offline,
+  savedAt,
+  notCached,
   loading: scheduleLoading,
   error: scheduleError,
   refresh: refreshSchedule,
 } = useSchedule(selectedDate)
+
+const offlineText = computed(() => savedAt.value
+  ? `Офлайн · Сохранено ${DateTime.fromMillis(savedAt.value, { zone: 'Europe/Moscow' }).toFormat('dd.MM, HH:mm')}`
+  : 'Офлайн · Доступны сохранённые дни')
+
 const rooms = computed(() => schedule.value?.rooms ?? [])
 const roomOptions = computed(() => [
   { value: '', label: 'Все аудитории' },
   ...rooms.value.map(room => ({ value: room.id, label: room.name })),
 ])
+
 const filterCount = computed(() => Number(!!search.value.trim()) + Number(!!roomId.value))
 const visibleRooms = computed(() => rooms.value.filter(room => !roomId.value || room.id === roomId.value))
 const visibleEvents = computed(() => {
@@ -71,6 +87,7 @@ function openEvent (event: ScheduleEvent) {
       :user="user"
       :loading="sessionLoading"
       :pending="sessionPending"
+      :offline="offline"
       @login="router.push({ name: 'login' })"
       @logout="logout()"
     />
@@ -126,6 +143,12 @@ function openEvent (event: ScheduleEvent) {
           action-label="Повторить"
           @action="refreshSchedule()"
         />
+        <UiEmptyState
+          v-else-if="notCached"
+          title="Нет сохранённого расписания"
+          description="Этот день ещё не загружали. Выберите сохранённый день или подключитесь к сети."
+          icon="calendar"
+        />
         <template v-else>
           <UiEmptyState
             v-if="filterCount"
@@ -146,6 +169,14 @@ function openEvent (event: ScheduleEvent) {
         </template>
       </div>
     </div>
+    <UiBanner
+      v-if="offline"
+      class="schedule-offline"
+      state="offline"
+      :text="offlineText"
+      action-label="Подключиться"
+      @action="retryConnection"
+    />
   </main>
 
   <UiSheet
