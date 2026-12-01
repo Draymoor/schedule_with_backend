@@ -1,5 +1,7 @@
-import { get, set } from 'idb-keyval'
+import { get, setMany } from 'idb-keyval'
 import { z } from 'zod'
+
+import { weekDays } from './calendar.ts'
 
 import type { ScheduleResponse } from '../types/schedule.ts'
 
@@ -33,15 +35,17 @@ export async function readCachedSchedule (date: string) {
   }
 }
 
-export async function saveCachedSchedule (date: string, schedule: ScheduleResponse) {
+export async function saveCachedWeek (weekStart: string, schedule: ScheduleResponse) {
   const savedAt = Date.now()
+  const days = weekDays(weekStart).map(date => ({
+    date,
+    savedAt,
+    rooms: schedule.rooms,
+    events: schedule.events.filter(event => event.date === date),
+  }))
+
   try {
-    await set(cacheKey(date), {
-      date,
-      savedAt,
-      rooms: schedule.rooms,
-      events: schedule.events,
-    })
+    await setMany(days.map(day => [cacheKey(day.date), day]))
     return savedAt
   } catch {
     // The network response remains usable when browser storage is unavailable.

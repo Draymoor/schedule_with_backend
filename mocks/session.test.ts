@@ -2,11 +2,14 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 
 import { createMockServer } from './server.ts'
-import { demoDate } from './data.ts'
+import { demoDate, tomorrow } from './data.ts'
+import { weekStart } from '../src/lib/calendar.ts'
 
-import type { ScheduleResponse } from '../src/types/schedule.ts'
+import type { ScheduleBooking } from '../src/types/schedule.ts'
 
 const server = createMockServer()
+const demoWeek = weekStart(demoDate)
+const bookingsUrl = `/api/me/bookings?weekStart=${demoWeek}`
 after(() => server.close())
 
 async function login (name: string, cookies?: Record<string, string>) {
@@ -61,17 +64,18 @@ test('separate sessions receive only their user’s bookings', async () => {
   const anna = await login('anna')
   const ivan = await login('ivan')
   const admin = await login('admin')
+  const annaBookings = weekStart(tomorrow) === demoWeek ? ['study-group', 'late-project'] : ['study-group']
   for (const [session, expected, role] of [
-    [anna, ['study-group'], 'user'],
+    [anna, annaBookings, 'user'],
     [ivan, ['presentation'], 'organizer'],
     [admin, ['equipment-check'], 'admin'],
   ] as const) {
     assert.equal(session.response.json().user.role, role)
     const profile = await server.inject({ url: '/api/session', cookies: session.cookies })
     assert.equal(profile.json().user.role, role)
-    const response = await server.inject({ url: `/api/schedule?date=${demoDate}`, cookies: session.cookies })
+    const response = await server.inject({ url: bookingsUrl, cookies: session.cookies })
     assert.equal(response.statusCode, 200)
-    assert.deepEqual(response.json<ScheduleResponse>().bookings.map(booking => booking.id), expected)
+    assert.deepEqual(response.json<ScheduleBooking[]>().map(booking => booking.id), expected)
     assert.equal(response.headers['cache-control'], 'no-store')
   }
 })
@@ -80,8 +84,8 @@ test('missing, unknown and user-id cookies are treated as guests', async () => {
   const cases: Record<string, string>[] = [{}, { schedule_session: 'invalid' }, { schedule_session: 'anna' }]
   for (const cookies of cases) {
     assert.deepEqual((await server.inject({ url: '/api/session', cookies })).json(), { user: null })
-    const response = await server.inject({ url: `/api/schedule?date=${demoDate}`, cookies })
-    assert.deepEqual(response.json<ScheduleResponse>().bookings, [])
+    const response = await server.inject({ url: bookingsUrl, cookies })
+    assert.equal(response.statusCode, 401)
   }
 })
 
@@ -92,8 +96,8 @@ test('logout clears the cookie and revokes the session on the server', async () 
   assert.deepEqual(response.json(), { user: null })
   assert.match(String(response.headers['set-cookie']), /schedule_session=;/)
   assert.deepEqual((await server.inject({ url: '/api/session', cookies })).json(), { user: null })
-  const schedule = await server.inject({ url: `/api/schedule?date=${demoDate}`, cookies })
-  assert.deepEqual(schedule.json<ScheduleResponse>().bookings, [])
+  const bookings = await server.inject({ url: bookingsUrl, cookies })
+  assert.equal(bookings.statusCode, 401)
   assert.equal((await server.inject({ method: 'POST', url: '/api/logout' })).statusCode, 200)
 })
 

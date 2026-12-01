@@ -26,5 +26,4 @@ export interface ScheduleBooking {
 export interface ScheduleResponse {
   rooms: ScheduleRoom[]
   events: ScheduleEvent[]
-  bookings: ScheduleBooking[]
 }

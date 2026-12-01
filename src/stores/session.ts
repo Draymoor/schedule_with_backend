@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore, storeToRefs } from 'pinia'
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { mutationOptions, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { useConnectionStore } from './connection.ts'
 
@@ -17,30 +17,27 @@ export class SessionError extends Error {
 
 export const useSessionStore = defineStore('session', () => {
   const client = useQueryClient()
+
   const connection = useConnectionStore()
   const { offline } = storeToRefs(connection)
   const { markOffline } = connection
-  const verified = ref(false)
-  const changing = useIsMutating({ mutationKey: ['session'] })
-  let authRequest: AbortController | undefined
+
+  const sessionChecked = ref(false)
+  const changing = useIsMutating({ mutationKey: ['session'] }) // кому это нужно?
+  let authRequest: AbortController | undefined // зачем?
 
   async function requestSession (path: string, options?: RequestInit): Promise<SessionResponse> {
     const response = await fetch(`/api/${path}`, options).catch(error => {
+      // упростить бы - нужно заняться вынесением API клиента
       if (options?.signal?.aborted) throw error
       markOffline()
       throw new Error('Не удалось связаться с сервером. Попробуйте ещё раз.')
     })
+
     if (!response.ok) {
-      throw new SessionError(response.status, response.status === 401
-        ? 'Неверный логин или пароль'
-        : 'Не удалось выполнить запрос. Попробуйте ещё раз.')
+      throw new SessionError(response.status, 'Не удалось выполнить запрос. Попробуйте ещё раз.')
     }
     return response.json()
-  }
-
-  async function clearSchedule () {
-    await client.cancelQueries({ queryKey: ['schedule'] })
-    client.removeQueries({ queryKey: ['schedule'] })
   }
 
   const session = useQuery({
@@ -48,10 +45,8 @@ export const useSessionStore = defineStore('session', () => {
     queryFn: async ({ signal }) => {
       const result = await requestSession('session', { signal })
       signal.throwIfAborted()
-      const previous = client.getQueryData<SessionResponse>(['session'])
-      if (previous?.user?.id !== result.user?.id) await clearSchedule()
-      signal.throwIfAborted()
-      verified.value = true
+
+      sessionChecked.value = true
       return result
     },
     enabled: computed(() => !offline.value && changing.value === 0),
@@ -59,76 +54,82 @@ export const useSessionStore = defineStore('session', () => {
     networkMode: 'always',
   })
 
-  async function changeSession (path: 'login' | 'logout', credentials?: LoginCredentials) {
-    if (offline.value) throw new Error('Для входа и выхода нужно подключение к сети.')
-    const controller = new AbortController()
-    authRequest = controller
-    try {
-      const result = await requestSession(path, {
-        method: 'POST',
-        signal: controller.signal,
-        ...(credentials && {
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(credentials),
-        }),
-      })
-      controller.signal.throwIfAborted()
-      return result
-    } finally {
-      if (authRequest === controller) authRequest = undefined
-    }
+  function login (signal: AbortSignal, credentials: LoginCredentials) {
+    return requestSession('login', {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(credentials),
+    })
   }
 
-  const mutationOptions = {
-    mutationKey: ['session'],
-    networkMode: 'always' as const,
-    onMutate: async () => {
-      await Promise.all([
-        client.cancelQueries({ queryKey: ['session'] }),
-        client.cancelQueries({ queryKey: ['schedule'] }),
-      ])
-    },
-    onSuccess: async (result: SessionResponse) => {
-      await clearSchedule()
-      client.setQueryData(['session'], offline.value ? { user: null } : result)
-    },
+  function logout (signal: AbortSignal) {
+    return requestSession('logout', { method: 'POST', signal })
   }
 
-  const login = useMutation({
-    ...mutationOptions,
-    mutationFn: (credentials: LoginCredentials) => changeSession('login', credentials),
-  })
+  function sessionMutationOptions<TVariables = void> (
+    request: (signal: AbortSignal, variables: TVariables) => Promise<SessionResponse>
+  ) {
+    return mutationOptions({
+      mutationKey: ['session'],
+      networkMode: 'always',
+      mutationFn: async (variables: TVariables) => {
+        if (offline.value) throw new Error('Для входа и выхода нужно подключение к сети.')
 
-  const logout = useMutation({
-    ...mutationOptions,
-    mutationFn: () => changeSession('logout'),
-  })
+        const controller = new AbortController()
+        authRequest = controller
+        try {
+          const result = await request(controller.signal, variables)
+          controller.signal.throwIfAborted()
+          return result
+        } finally {
+          if (authRequest === controller) authRequest = undefined
+        }
+      },
+      onMutate: async () => {
+        await Promise.all([
+          client.cancelQueries({ queryKey: ['session'] }),
+          client.cancelQueries({ queryKey: ['bookings'] }),
+        ])
+      },
+      onSuccess: (result) => {
+        client.setQueryData(['session'], offline.value ? { user: null } : result)
+      },
+    })
+  }
+
+  const loginMutation = useMutation(sessionMutationOptions(login))
+  const logoutMutation = useMutation(sessionMutationOptions(logout))
 
   watch(offline, disconnected => {
     if (!disconnected) {
-      login.reset()
-      logout.reset()
+      loginMutation.reset()
+      logoutMutation.reset()
       return
     }
-    verified.value = false
+
+    sessionChecked.value = false
     authRequest?.abort()
+
     client.cancelQueries({ queryKey: ['session'] })
+    client.cancelQueries({ queryKey: ['bookings'] })
     client.removeQueries({ queryKey: ['schedule'] })
+
     client.setQueryData<SessionResponse>(['session'], { user: null })
   }, { immediate: true, flush: 'sync' })
 
+  // очень много computed со сложными тернарками
   return {
-    verified,
-    user: computed(() => !offline.value && verified.value ? session.data.value?.user ?? null : null),
-    loading: computed(() => !offline.value && (session.isPending.value || (!verified.value && session.isFetching.value))),
+    sessionChecked,
+    user: computed(() => !offline.value && sessionChecked.value ? session.data.value?.user ?? null : null),
+    loading: computed(() => !offline.value && (session.isPending.value || (!sessionChecked.value && session.isFetching.value))),
     error: computed(() => offline.value ? null : session.error.value),
     refresh: session.refetch,
-    ready: computed(() => offline.value || (verified.value && session.isSuccess.value && !session.isFetching.value && changing.value === 0)),
     pending: computed(() => changing.value > 0),
-    login: login.mutateAsync,
-    loginError: computed(() => offline.value ? null : login.error.value),
-    resetLogin: login.reset,
-    logout: logout.mutate,
-    logoutError: computed(() => offline.value ? null : logout.error.value),
+    login: loginMutation.mutateAsync,
+    loginError: computed(() => offline.value ? null : loginMutation.error.value),
+    resetLogin: loginMutation.reset,
+    logout: logoutMutation.mutate,
+    logoutError: computed(() => offline.value ? null : logoutMutation.error.value),
   }
 })

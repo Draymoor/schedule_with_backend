@@ -42,10 +42,12 @@ const {
   schedule,
   offline,
   savedAt,
-  notCached,
+  cacheMiss,
   loading: scheduleLoading,
   error: scheduleError,
   refresh: refreshSchedule,
+  bookingsError,
+  refreshBookings,
 } = useSchedule(selectedDate)
 
 const offlineText = computed(() => savedAt.value
@@ -99,6 +101,13 @@ function openEvent (event: ScheduleEvent) {
       @action="logout()"
     />
     <WeekNavigation v-model="selectedDate" />
+    <UiBanner
+      v-if="bookingsError"
+      state="error"
+      text="Не удалось загрузить личные бронирования"
+      action-label="Повторить"
+      @action="refreshBookings()"
+    />
     <div class="schedule-toolbar">
       <span>Аудитории</span>
       <span class="schedule-toolbar__note">Пример расписания</span>
@@ -133,7 +142,7 @@ function openEvent (event: ScheduleEvent) {
         <UiEmptyState
           v-else-if="scheduleLoading"
           title="Загружаем расписание"
-          description="Получаем аудитории и события за выбранный день."
+          description="Получаем аудитории и события за выбранную неделю."
         />
         <UiEmptyState
           v-else-if="scheduleError"
@@ -144,7 +153,7 @@ function openEvent (event: ScheduleEvent) {
           @action="refreshSchedule()"
         />
         <UiEmptyState
-          v-else-if="notCached"
+          v-else-if="cacheMiss"
           title="Нет сохранённого расписания"
           description="Этот день ещё не загружали. Выберите сохранённый день или подключитесь к сети."
           icon="calendar"

@@ -26,6 +26,10 @@ export function useLoginForm () {
   const credentialsInvalid = computed(() =>
     loginError.value instanceof SessionError && loginError.value.status === 401
   )
+  const error = computed(() => {
+    if (credentialsInvalid.value) return 'Неверный логин или пароль'
+    return loginError.value?.message ?? ''
+  })
 
   function clearErrors () {
     session.resetLogin()
@@ -60,7 +64,7 @@ export function useLoginForm () {
     pending,
     offline,
     disabled: computed(() => pending.value || offline.value),
-    error: computed(() => loginError.value?.message ?? ''),
+    error,
     fieldErrors,
     credentialsInvalid,
     clearErrors,

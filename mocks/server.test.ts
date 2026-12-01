@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { DateTime } from 'luxon'
+import { Settings } from 'luxon'
 
-import { createMockServer } from './server.ts'
-import { demoDate, tomorrow } from './data.ts'
+import type { ScheduleBooking, ScheduleResponse } from '../src/types/schedule.ts'
 
-import type { ScheduleResponse } from '../src/types/schedule.ts'
+// Seed demo data on Sunday, January 3 in Moscow, while it is still Saturday in UTC.
+const actualNow = Settings.now
+Settings.now = () => Date.UTC(2027, 0, 2, 21)
+const { createMockServer } = await import('./server.ts')
+Settings.now = actualNow
 
 const server = createMockServer()
 after(() => server.close())
@@ -21,59 +24,71 @@ async function login () {
   return { schedule_session: cookie.value }
 }
 
-test('guests receive public rooms and events without personal bookings', async () => {
-  const response = await server.inject(`/api/schedule?date=${demoDate}`)
-  assert.equal(response.statusCode, 200)
-  const schedule = response.json<ScheduleResponse>()
+test('schedule is public and the week includes Sunday across the year boundary', async () => {
+  const url = '/api/schedule?weekStart=2026-12-28'
+  const response = await server.inject(url)
+  const cookies = await login()
+  const signedIn = await server.inject({ url, cookies })
 
+  assert.equal(response.statusCode, 200)
+  assert.equal(signedIn.statusCode, 200)
+  const schedule = response.json<ScheduleResponse>()
+  assert.deepEqual(signedIn.json(), schedule)
+  assert.deepEqual(Object.keys(schedule).sort(), ['events', 'rooms'])
   assert.equal(schedule.rooms.length, 4)
   assert.equal(schedule.events.length, 5)
-  assert.deepEqual(schedule.bookings, [])
+  assert.ok(schedule.events.every(event => event.date === '2027-01-03'))
+  assert.ok(schedule.events.every(event => schedule.rooms.some(room => room.id === event.roomId)))
 })
 
-test('schedule returns rooms, events and only the current user’s bookings for the requested day', async () => {
-  const response = await server.inject({ url: `/api/schedule?date=${demoDate}`, cookies: await login() })
-  assert.equal(response.statusCode, 200)
-  const schedule = response.json<ScheduleResponse>()
+test('the following Monday belongs to the new week for events and personal bookings', async () => {
+  const cookies = await login()
+  const previous = await server.inject({ url: '/api/me/bookings?weekStart=2026-12-28', cookies })
+  const next = await server.inject({ url: '/api/me/bookings?weekStart=2027-01-04', cookies })
+  const schedule = await server.inject('/api/schedule?weekStart=2027-01-04')
 
-  assert.equal(schedule.rooms.length, 4)
-  assert.equal(schedule.events.length, 5)
-  assert.ok(schedule.events.every(event => event.date === demoDate))
-  assert.deepEqual(schedule.bookings.map(booking => booking.id), ['study-group'])
-  assert.ok(schedule.bookings.every(booking => booking.date === demoDate))
-  assert.ok([...schedule.events, ...schedule.bookings].every(item =>
-    schedule.rooms.some(room => room.id === item.roomId)
-  ))
+  assert.equal(previous.statusCode, 200)
+  assert.equal(next.statusCode, 200)
+  assert.equal(schedule.statusCode, 200)
+  const mondayEvents = schedule.json<ScheduleResponse>().events
+  const sundayBookings = previous.json<ScheduleBooking[]>()
+  const mondayBookings = next.json<ScheduleBooking[]>()
+  assert.deepEqual(mondayEvents.map(event => event.id), ['consultation'])
+  assert.equal(mondayEvents[0]!.date, '2027-01-04')
+  assert.deepEqual(sundayBookings.map(booking => booking.id), ['study-group'])
+  assert.deepEqual(mondayBookings.map(booking => booking.id), ['late-project'])
+  assert.equal(mondayBookings[0]!.date, '2027-01-04')
+  assert.equal(mondayBookings[0]!.endTime, '24:00')
 })
 
-test('changing the day selects different events and preserves a booking ending at 24:00', async () => {
-  const response = await server.inject({ url: `/api/schedule?date=${tomorrow}`, cookies: await login() })
-  assert.equal(response.statusCode, 200)
-  const schedule = response.json<ScheduleResponse>()
+test('an empty week still returns the rooms and empty lists', async () => {
+  const cookies = await login()
+  const schedule = await server.inject('/api/schedule?weekStart=2027-01-11')
+  const bookings = await server.inject({ url: '/api/me/bookings?weekStart=2027-01-11', cookies })
 
-  assert.deepEqual(schedule.events.map(event => event.id), ['consultation'])
-  assert.deepEqual(schedule.bookings.map(booking => booking.id), ['late-project'])
-  assert.equal(schedule.bookings[0]!.endTime, '24:00')
-  assert.ok([...schedule.events, ...schedule.bookings].every(item => item.date === tomorrow))
+  assert.equal(schedule.statusCode, 200)
+  assert.equal(bookings.statusCode, 200)
+  const { rooms, events } = schedule.json<ScheduleResponse>()
+  assert.equal(rooms.length, 4)
+  assert.deepEqual(events, [])
+  assert.deepEqual(bookings.json(), [])
 })
 
-test('a day without events still returns rooms and empty arrays', async () => {
-  const date = DateTime.fromISO(demoDate, { zone: 'Europe/Moscow' }).plus({ days: 10 }).toISODate()
-  const response = await server.inject({ url: `/api/schedule?date=${date}`, cookies: await login() })
-  assert.equal(response.statusCode, 200)
-  const schedule = response.json<ScheduleResponse>()
+test('both weekly routes require a single real Monday in YYYY-MM-DD format', async () => {
+  const cookies = await login()
+  const invalid = [
+    '', '?date=2026-11-30', '?weekStart=', '?weekStart=invalid', '?weekStart=2026-2-02',
+    '?weekStart=2026-02-30', '?weekStart=2026-13-01', '?weekStart=2026-11-29',
+    '?weekStart=2026-11-30T00:00:00', '?weekStart=2026-11-30&weekStart=2026-12-07',
+  ]
+  for (const path of ['/api/schedule', '/api/me/bookings']) {
+    for (const query of invalid) {
+      const url = path + query
+      const response = await server.inject({ url, cookies })
+      assert.equal(response.statusCode, 400, url)
+    }
 
-  assert.equal(schedule.rooms.length, 4)
-  assert.deepEqual(schedule.events, [])
-  assert.deepEqual(schedule.bookings, [])
-})
-
-test('the date is required and must be a real calendar day in YYYY-MM-DD format', async () => {
-  for (const query of ['', '?date=', '?date=invalid', '?date=2026-2-01', '?date=2026-02-30', '?date=2026-13-01', '?date=2026-11-29T00:00:00', '?date=2026-11-29&date=2026-11-30']) {
-    const response = await server.inject(`/api/schedule${query}`)
-    assert.equal(response.statusCode, 400, query)
+    const leapDay = await server.inject({ url: path + '?weekStart=2016-02-29', cookies })
+    assert.equal(leapDay.statusCode, 200)
   }
-
-  assert.equal((await server.inject('/api/schedule?date=2024-02-29')).statusCode, 200)
-  assert.equal((await server.inject('/api/schedule?date=2025-02-29')).statusCode, 400)
 })

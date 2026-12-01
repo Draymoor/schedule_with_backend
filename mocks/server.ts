@@ -1,15 +1,36 @@
 import { randomUUID } from 'node:crypto'
-import Fastify, { type FastifyRequest, type FastifyServerOptions } from 'fastify'
+import Fastify, { type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify'
 import cookie from '@fastify/cookie'
-import { DateTime } from 'luxon'
 
 import { events, rooms, users, type MockUser } from './data.ts'
+import { localDate, weekStart } from '../src/lib/calendar.ts'
 
-import type { ScheduleResponse } from '../src/types/schedule.ts'
+import type { ScheduleBooking, ScheduleResponse } from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
 
 const sessionCookie = 'schedule_session'
 const cookieOptions = { path: '/', httpOnly: true, sameSite: 'lax' } as const
+
+interface WeekQuery {
+  weekStart: string
+}
+
+const weeklyRoute = {
+  schema: {
+    querystring: {
+      type: 'object',
+      required: ['weekStart'],
+      properties: {
+        weekStart: { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
+      },
+    },
+  },
+  async preHandler (request: FastifyRequest<{ Querystring: WeekQuery }>, reply: FastifyReply) {
+    if (localDate(request.query.weekStart).weekday !== 1) {
+      return reply.code(400).send({ message: 'Укажите дату понедельника в формате YYYY-MM-DD' })
+    }
+  },
+}
 
 function sessionResponse (user: MockUser | undefined): SessionResponse {
   return { user: user ? { id: user.id, login: user.login, name: user.name, role: user.role } : null }
@@ -66,29 +87,21 @@ export function createMockServer (options: FastifyServerOptions = {}) {
   })
 
   server.get<{
-    Querystring: { date: string }
-    Reply: { 200: ScheduleResponse; 400: { message: string } }
-  }>('/api/schedule', {
-    schema: {
-      querystring: {
-        type: 'object',
-        required: ['date'],
-        properties: {
-          date: { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
-        },
-      },
-    },
-  }, async (request, reply) => {
-    const { date } = request.query
-    if (!DateTime.fromISO(date, { zone: 'Europe/Moscow' }).isValid) {
-      return reply.code(400).send({ message: 'Укажите существующую дату в формате YYYY-MM-DD' })
-    }
+    Querystring: WeekQuery
+    Reply: ScheduleResponse
+  }>('/api/schedule', weeklyRoute, async request => ({
+    rooms,
+    events: events.filter(event => weekStart(event.date) === request.query.weekStart),
+  }))
 
-    return {
-      rooms,
-      events: events.filter(event => event.date === date),
-      bookings: currentUser(request)?.bookings.filter(booking => booking.date === date) ?? [],
-    }
+  server.get<{
+    Querystring: WeekQuery
+    Reply: { 200: ScheduleBooking[]; 401: { message: string } }
+  }>('/api/me/bookings', weeklyRoute, async (request, reply) => {
+    const user = currentUser(request)
+    if (!user) return reply.code(401).send({ message: 'Для просмотра бронирований нужно войти' })
+
+    return user.bookings.filter(booking => weekStart(booking.date) === request.query.weekStart)
   })
 
   return server
