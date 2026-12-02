@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 
@@ -18,6 +18,8 @@ import { useSessionStore } from '../stores/session.ts'
 import type { BookingDraft } from '../types/booking-draft.ts'
 import type { BookingBatchInput, BookingBatchResult, MyBookingsResponse } from '../types/schedule.ts'
 
+const props = defineProps<{ draftId: string }>()
+
 const route = useRoute()
 const router = useRouter()
 const client = useQueryClient()
@@ -28,40 +30,27 @@ const owner = session.user!.id
 const drafts = useBookingDraftStore()
 const { data, error: loadError, refresh } = useBookingList()
 
-const draft = shallowRef<BookingDraft>()
+const existingDraft = drafts.list(owner).find(item => item.id === props.draftId)
+const draft = shallowRef(existingDraft)
 const saveStatus = ref<'saved' | 'unsaved'>()
 const result = shallowRef<BookingBatchResult>()
 
-// почему не key в родительском компоненте
-watch(() => route.query.draft, id => {
-  if (typeof id === 'string') {
-    if (draft.value?.id === id) return
-    draft.value = drafts.list(owner).find(item => item.id === id)
-
-    if (draft.value) {
-      saveStatus.value = drafts.hasUnsavedChanges(owner, id) ? 'unsaved' : 'saved'
-    } else {
-      saveStatus.value = undefined
-    }
-    return
+if (existingDraft) {
+  saveStatus.value = drafts.hasUnsavedChanges(owner, existingDraft.id) ? 'unsaved' : 'saved'
+} else if (route.query.draft === undefined) {
+  draft.value = {
+    id: props.draftId,
+    title: '',
+    fields: { roomId: '', date: today(), startTime: '', endTime: '' },
+    slots: [],
+    editingIndex: null,
   }
-
-  if (!result.value) {
-    saveStatus.value = undefined
-
-    draft.value = {
-      id: crypto.randomUUID(),
-      title: '',
-      fields: { roomId: '', date: today(), startTime: '', endTime: '' },
-      slots: [],
-      editingIndex: null,
-    }
-  }
-}, { immediate: true })
+}
 
 function saveDraft (next: BookingDraft) {
   saveStatus.value = drafts.save(owner, next) ? 'saved' : 'unsaved'
   draft.value = next
+
   if (route.query.draft !== next.id) {
     router.replace({ name: 'booking-new', query: { draft: next.id } })
   }
@@ -113,10 +102,9 @@ function submit () {
   saveDraft({ ...current, requestId })
   submission.mutate({ title: current.title, slots: current.slots, requestId }, {
     onSuccess: response => {
-      if (draft.value?.id !== current.id) return
       saveStatus.value = undefined
       result.value = response
-      router.replace({ name: 'booking-new' })
+      router.replace({ name: 'booking-new', state: { submittedDraftId: current.id } })
     },
   })
 }

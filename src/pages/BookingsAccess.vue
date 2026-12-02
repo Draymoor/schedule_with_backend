@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 
@@ -16,13 +17,25 @@ const { offline } = storeToRefs(connection)
 
 const session = useSessionStore()
 const { user, loading, error } = storeToRefs(session)
+
+const formProps = computed<{ draftId: string } | undefined>(previous => {
+  if (route.name !== 'booking-new') return
+
+  const id = route.query.draft
+  if (typeof id === 'string') return { draftId: id }
+
+  // После отправки очищаем URL, пока открытая форма показывает результат.
+  if (previous && router.options.history.state.submittedDraftId === previous.draftId) return previous
+
+  return { draftId: crypto.randomUUID() }
+})
 </script>
 
 <template>
-  <!-- Любопытно -->
   <RouterView
     v-if="user && !offline"
-    :key="user.id"
+    :key="`${user.id}:${formProps?.draftId ?? ''}`"
+    v-bind="formProps"
   />
 
   <main
