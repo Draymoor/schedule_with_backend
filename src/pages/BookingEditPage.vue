@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, toRef } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 
 import BookingEditForm from '../components/BookingEditForm.vue'
@@ -15,6 +15,8 @@ import { ApiError } from '../api.ts'
 import type { BookingEditInput } from '../types/schedule.ts'
 
 const props = defineProps<{ id: string }>()
+
+const route = useRoute()
 const router = useRouter()
 
 const connection = useConnectionStore()
@@ -60,7 +62,7 @@ function submit (input: BookingEditInput) {
       description="Заявка доступна в аккаунте, из которого её отправили."
       icon="lock"
       action-label="Войти"
-      @action="router.replace({ name: 'login', query: { bookingId: id } })"
+      @action="router.replace({ name: 'login', query: { returnTo: route.fullPath } })"
     />
     <UiEmptyState
       v-else-if="missing"

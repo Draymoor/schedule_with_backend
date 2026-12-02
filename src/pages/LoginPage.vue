@@ -29,17 +29,17 @@ async function login () {
   const success = await submit()
   if (!success) return
 
-  // многовато параметров, как будто одного `returnTo` хватит
-  const bookingId = route.query.bookingId
   const returnTo = route.query.returnTo
+  if (typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//')) {
+    const target = router.resolve(returnTo)
 
-  if (typeof bookingId === 'string' && bookingId) {
-    await router.replace({ name: 'booking-edit', params: { id: bookingId } })
-  } else if (typeof returnTo === 'string' && /^\/bookings(?:\/new)?(?:\?|$)/.test(returnTo)) {
-    await router.replace(returnTo)
-  } else {
-    await router.replace({ name: 'schedule' })
+    if (target.name === 'my-bookings' || target.name === 'booking-new' || target.name === 'booking-edit') {
+      await router.replace(target.fullPath)
+      return
+    }
   }
+
+  await router.replace({ name: 'schedule' })
 }
 </script>
 
