@@ -4,6 +4,13 @@ import { timeMinutes } from './calendar.ts'
 
 const clockTime = z.iso.time({ precision: -1, error: 'Введите время от 00:00 до 23:59' })
 
+export function intervalDuration (startTime: string, endTime: string) {
+  const minutes = timeMinutes(endTime) - timeMinutes(startTime)
+  const hours = Math.floor(minutes / 60)
+  const remainder = minutes % 60
+  return [hours && `${hours} ч`, remainder && `${remainder} мин`].filter(Boolean).join(' ')
+}
+
 export const bookingEditSchema = z.object({
   title: z.string().trim().min(1, 'Укажите название мероприятия'),
   roomId: z.string().min(1, 'Выберите аудиторию'),

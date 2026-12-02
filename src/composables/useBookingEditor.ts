@@ -55,9 +55,12 @@ export function useBookingEditor (id: Ref<string>) {
       )
 
       const weeks = new Set([weekStart(original.date), weekStart(saved.date)])
-      await Promise.all(Array.from(weeks, week =>
-        client.resetQueries({ queryKey: ['bookings', week, userId], exact: true })
-      ))
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['bookings', userId], exact: true }),
+        ...Array.from(weeks, week =>
+          client.resetQueries({ queryKey: ['bookings', week, userId], exact: true })
+        ),
+      ])
     },
     onError: async (error, operation) => {
       if (!(error instanceof ApiError) || operation.userId !== userId.value) return

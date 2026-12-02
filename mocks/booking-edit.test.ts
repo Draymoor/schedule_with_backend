@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { test, type TestContext } from 'node:test'
+import { test } from 'node:test'
 
 import { demoDate, rooms, users } from './data.ts'
-import { createMockServer } from './server.ts'
+import { login, startServer } from './test-utils.ts'
 import { shiftDate, weekStart } from '../src/lib/calendar.ts'
 
 import type { BookingEditInput, BookingEditResponse, ScheduleBooking } from '../src/types/schedule.ts'
@@ -15,23 +15,6 @@ const input: BookingEditInput = {
   date: shiftDate(demoDate, 7),
   startTime: '23:45',
   endTime: '24:00',
-}
-
-function startServer (t: TestContext) {
-  const server = createMockServer()
-  t.after(() => server.close())
-  return server
-}
-
-async function login (server: ReturnType<typeof createMockServer>, name = 'anna') {
-  const response = await server.inject({
-    method: 'POST',
-    url: '/api/login',
-    payload: { login: name, password: `${name}123` },
-  })
-  assert.equal(response.statusCode, 200)
-  const cookie = response.cookies.find(cookie => cookie.name === 'schedule_session')!
-  return { schedule_session: cookie.value }
 }
 
 test('only the owner can load and change their booking', async t => {

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import Fastify, { type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify'
 import cookie from '@fastify/cookie'
 
@@ -6,7 +7,10 @@ import { events, rooms, users as demoUsers, type MockUser } from './data.ts'
 import { bookingEditSchema } from '../src/lib/booking-form.ts'
 import { localDate, weekStart } from '../src/lib/calendar.ts'
 
-import type { BookingEditInput, BookingEditResponse, ScheduleBooking, ScheduleResponse } from '../src/types/schedule.ts'
+import type {
+  BookingBatchInput, BookingBatchResult, BookingEditInput, BookingEditResponse,
+  MyBookingsResponse, ScheduleBooking, ScheduleResponse,
+} from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
 
 const sessionCookie = 'schedule_session'
@@ -16,22 +20,31 @@ interface WeekQuery {
   weekStart: string
 }
 
-const weeklyRoute = {
-  schema: {
-    querystring: {
-      type: 'object',
-      required: ['weekStart'],
-      properties: {
-        weekStart: { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
+function weekQueryRoute (required: string[]) {
+  return {
+    schema: {
+      querystring: {
+        type: 'object',
+        required,
+        propertyNames: { const: 'weekStart' },
+        properties: {
+          weekStart: { type: 'string', pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' },
+        },
       },
     },
-  },
-  async preHandler (request: FastifyRequest<{ Querystring: WeekQuery }>, reply: FastifyReply) {
-    if (localDate(request.query.weekStart).weekday !== 1) {
-      return reply.code(400).send({ message: 'Укажите дату понедельника в формате YYYY-MM-DD' })
-    }
-  },
+    async preHandler (request: FastifyRequest<{ Querystring: Partial<WeekQuery> }>, reply: FastifyReply) {
+      const { weekStart } = request.query
+      if (weekStart !== undefined && localDate(weekStart).weekday !== 1) {
+        return reply.code(400).send({ message: 'Укажите дату понедельника в формате YYYY-MM-DD' })
+      }
+    },
+  }
 }
+
+const bookingSchema = bookingEditSchema.refine(data => rooms.some(room => room.id === data.roomId), {
+  message: 'Аудитория не найдена',
+  path: ['roomId'],
+})
 
 function sessionResponse (user: MockUser | undefined): SessionResponse {
   return { user: user ? { id: user.id, login: user.login, name: user.name, role: user.role } : null }
@@ -40,7 +53,10 @@ function sessionResponse (user: MockUser | undefined): SessionResponse {
 export function createMockServer (options: FastifyServerOptions = {}) {
   const server = Fastify(options)
   const sessions = new Map<string, string>()
-  const users = structuredClone(demoUsers)
+  const users = structuredClone(demoUsers).map(user => ({
+    ...user,
+    submissions: new Map<string, { input: BookingBatchInput; result: BookingBatchResult }>(),
+  }))
 
   server.register(cookie)
   server.addHook('onRequest', async (_request, reply) => {
@@ -103,19 +119,63 @@ export function createMockServer (options: FastifyServerOptions = {}) {
   server.get<{
     Querystring: WeekQuery
     Reply: ScheduleResponse
-  }>('/api/schedule', weeklyRoute, async request => ({
+  }>('/api/schedule', weekQueryRoute(['weekStart']), async request => ({
     rooms,
     events: events.filter(event => weekStart(event.date) === request.query.weekStart),
   }))
 
   server.get<{
-    Querystring: WeekQuery
-    Reply: { 200: ScheduleBooking[]; 401: { message: string } }
-  }>('/api/me/bookings', weeklyRoute, async (request, reply) => {
+    Querystring: Partial<WeekQuery>
+    Reply: { 200: ScheduleBooking[] | MyBookingsResponse; 401: { message: string } }
+  }>('/api/me/bookings', weekQueryRoute([]), async (request, reply) => {
     const user = currentUser(request)
     if (!user) return reply.code(401).send({ message: 'Для просмотра бронирований нужно войти' })
 
+    if (request.query.weekStart === undefined) return { bookings: user.bookings, rooms }
     return user.bookings.filter(booking => weekStart(booking.date) === request.query.weekStart)
+  })
+
+  server.post<{
+    Body: BookingBatchInput
+    Reply: { 201: BookingBatchResult } & Record<400 | 401 | 409, { message: string }>
+  }>('/api/me/bookings', async (request, reply) => {
+    const user = currentUser(request)
+    if (!user) return reply.code(401).send({ message: 'Для подачи заявки нужно войти' })
+
+    const { requestId, title, slots } = request.body ?? {}
+    if (typeof requestId !== 'string' || !requestId.trim()) {
+      return reply.code(400).send({ message: 'Укажите идентификатор запроса' })
+    }
+
+    const previous = user.submissions.get(requestId)
+    if (previous) {
+      if (isDeepStrictEqual(previous.input, request.body)) return reply.code(201).send(previous.result)
+      return reply.code(409).send({ message: 'Этот идентификатор уже использован для другой заявки' })
+    }
+
+    if (!Array.isArray(slots) || !slots.length) {
+      return reply.code(400).send({ message: 'Укажите хотя бы один интервал' })
+    }
+
+    const bookings: ScheduleBooking[] = []
+    const conflicts: BookingBatchResult['conflicts'] = []
+    for (const slot of slots) {
+      const result = bookingSchema.safeParse({ ...slot, title })
+      if (!result.success) return reply.code(400).send({ message: result.error.issues[0]!.message })
+
+      const booking: ScheduleBooking = { ...result.data, id: randomUUID(), status: 'pending' }
+      bookings.push(booking)
+      const overlapping = events.filter(event =>
+        event.roomId === booking.roomId && event.date === booking.date &&
+        event.startTime < booking.endTime && booking.startTime < event.endTime
+      )
+      if (overlapping.length) conflicts.push({ bookingId: booking.id, events: overlapping })
+    }
+
+    const result = { bookings, conflicts }
+    user.bookings.push(...bookings)
+    user.submissions.set(requestId, { input: request.body, result: structuredClone(result) })
+    return reply.code(201).send(result)
   })
 
   server.get<{
@@ -138,11 +198,8 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       return reply.code(409).send({ message: 'Изменить можно только заявку на согласовании' })
     }
 
-    const result = bookingEditSchema.safeParse(request.body)
+    const result = bookingSchema.safeParse(request.body)
     if (!result.success) return reply.code(400).send({ message: result.error.issues[0]!.message })
-    if (!rooms.some(room => room.id === result.data.roomId)) {
-      return reply.code(400).send({ message: 'Аудитория не найдена' })
-    }
 
     return Object.assign(booking, result.data)
   })

@@ -8,6 +8,7 @@ const props = withDefaults(
       | 'confirmed'
       | 'pending'
       | 'rejected'
+      | 'cancelled'
       | 'draft'
       | 'collision'
       | 'user'
@@ -21,6 +22,7 @@ const labels = {
   confirmed: 'Подтверждено',
   pending: 'На согласовании',
   rejected: 'Отклонено',
+  cancelled: 'Отменено',
   draft: 'Черновик',
   collision: 'Пересечение',
   user: 'Пользователь',
@@ -68,7 +70,8 @@ const text = computed(() => props.label ?? labels[props.value])
   color: var(--color-status-rejected);
   background: var(--color-status-rejected-bg);
 }
-.ui-badge--draft {
+.ui-badge--draft,
+.ui-badge--cancelled {
   color: var(--color-status-draft);
   background: var(--color-status-draft-bg);
 }

@@ -74,10 +74,10 @@ test('an empty week still returns the rooms and empty lists', async () => {
   assert.deepEqual(bookings.json(), [])
 })
 
-test('both weekly routes require a single real Monday in YYYY-MM-DD format', async () => {
+test('weekly filters accept only one real Monday in YYYY-MM-DD format', async () => {
   const cookies = await login()
   const invalid = [
-    '', '?date=2026-11-30', '?weekStart=', '?weekStart=invalid', '?weekStart=2026-2-02',
+    '?date=2026-11-30', '?weekStart=2026-11-30&extra=1', '?weekStart=', '?weekStart=invalid', '?weekStart=2026-2-02',
     '?weekStart=2026-02-30', '?weekStart=2026-13-01', '?weekStart=2026-11-29',
     '?weekStart=2026-11-30T00:00:00', '?weekStart=2026-11-30&weekStart=2026-12-07',
   ]
@@ -91,4 +91,7 @@ test('both weekly routes require a single real Monday in YYYY-MM-DD format', asy
     const leapDay = await server.inject({ url: path + '?weekStart=2016-02-29', cookies })
     assert.equal(leapDay.statusCode, 200)
   }
+
+  const missingWeek = await server.inject('/api/schedule')
+  assert.equal(missingWeek.statusCode, 400)
 })

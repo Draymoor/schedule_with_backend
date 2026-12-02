@@ -8,7 +8,7 @@ import AppHeader from '../components/AppHeader.vue'
 import WeekNavigation from '../components/WeekNavigation.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
 import EventDetails from '../components/EventDetails.vue'
-import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner } from '../components/index.ts'
+import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner, UiFab } from '../components/index.ts'
 
 import { useSchedule } from '../composables/useSchedule.ts'
 import { useSessionStore } from '../stores/session.ts'
@@ -195,6 +195,15 @@ function openEvent (event: ScheduleEvent) {
         </template>
       </div>
     </div>
+
+    <!-- Здесь будут и друиге FAB - не лучше ли вынести общий offline + проверку существования пользователя на уровень нового родительского <template> -->
+    <UiFab
+      v-if="user?.role === 'user' && !scheduleLoading && !offline"
+      class="schedule-fab"
+      label="Мои заявки"
+      @click="router.push({ name: 'my-bookings', query: { entry: 'fab' } })"
+    />
+
     <UiBanner
       v-if="offline"
       class="schedule-offline"

@@ -30,6 +30,24 @@ export interface ActiveScheduleBooking extends ScheduleBooking {
 
 export type BookingEditInput = Pick<ScheduleBooking, 'title' | 'roomId' | 'date' | 'startTime' | 'endTime'>
 
+export type BookingSlot = Omit<BookingEditInput, 'title'>
+
+export interface BookingBatchInput {
+  requestId: string
+  title: string
+  slots: BookingSlot[]
+}
+
+export interface BookingBatchResult {
+  bookings: ScheduleBooking[]
+  conflicts: { bookingId: string, events: ScheduleEvent[] }[]
+}
+
+export interface MyBookingsResponse {
+  bookings: ScheduleBooking[]
+  rooms: ScheduleRoom[]
+}
+
 export interface BookingEditResponse {
   booking: ScheduleBooking
   rooms: ScheduleRoom[]
