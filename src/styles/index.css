@@ -2,6 +2,7 @@
 @import '@fontsource/roboto/500.css';
 @import '@fontsource/roboto/600.css';
 @import './tokens.css';
+@import './booking-form.css';
 
 * {
   box-sizing: border-box;

@@ -65,9 +65,6 @@ function save () {
   </form>
 </template>
 
-<!-- Смешивание разных стилей -->
-<style scoped src="../styles/booking-form.css"></style>
-
 <style scoped>
 .booking-edit-form__note {
   padding: var(--space-12-spacing);

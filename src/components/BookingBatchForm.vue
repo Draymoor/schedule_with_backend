@@ -209,8 +209,6 @@ function submit () {
   </form>
 </template>
 
-<style scoped src="../styles/booking-form.css"></style>
-
 <style scoped>
 .booking-batch__body {
   gap: var(--space-24-spacing);

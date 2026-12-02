@@ -16,7 +16,7 @@
   color: var(--color-text-secondary);
   font: var(--typography-body-small);
 }
-.booking-form__bar {
+form.booking-form > .booking-form__bar {
   padding-block: var(--space-12-spacing);
   border-top: 1px solid var(--color-border);
 }
