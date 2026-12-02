@@ -29,8 +29,7 @@ const drafts = useBookingDraftStore()
 const { data, error: loadError, refresh } = useBookingList()
 
 const draft = shallowRef<BookingDraft>()
-const stored = ref(false)
-const storageFailed = ref(false)
+const saveStatus = ref<'saved' | 'unsaved'>()
 const result = shallowRef<BookingBatchResult>()
 
 // почему не key в родительском компоненте
@@ -39,14 +38,16 @@ watch(() => route.query.draft, id => {
     if (draft.value?.id === id) return
     draft.value = drafts.list(owner).find(item => item.id === id)
 
-    stored.value = !!draft.value && !storageFailed.value
-    storageFailed.value = !!draft.value && drafts.hasUnsavedChanges(owner, id)
+    if (draft.value) {
+      saveStatus.value = drafts.hasUnsavedChanges(owner, id) ? 'unsaved' : 'saved'
+    } else {
+      saveStatus.value = undefined
+    }
     return
   }
 
   if (!result.value) {
-    stored.value = false
-    storageFailed.value = false
+    saveStatus.value = undefined
 
     draft.value = {
       id: crypto.randomUUID(),
@@ -59,8 +60,7 @@ watch(() => route.query.draft, id => {
 }, { immediate: true })
 
 function saveDraft (next: BookingDraft) {
-  stored.value = drafts.save(owner, next)
-  storageFailed.value = !stored.value
+  saveStatus.value = drafts.save(owner, next) ? 'saved' : 'unsaved'
   draft.value = next
   if (route.query.draft !== next.id) {
     router.replace({ name: 'booking-new', query: { draft: next.id } })
@@ -93,8 +93,12 @@ const submission = useMutation({
     if (sent) {
       const unlocked = { ...sent }
       delete unlocked.requestId
-      drafts.save(owner, unlocked)
-      if (draft.value?.id === sent.id) draft.value = unlocked
+      const saved = drafts.save(owner, unlocked)
+
+      if (draft.value?.id === sent.id) {
+        draft.value = unlocked
+        saveStatus.value = saved ? 'saved' : 'unsaved'
+      }
     }
     if (error.status === 401 && session.user?.id === owner) await session.refresh()
   },
@@ -110,6 +114,7 @@ function submit () {
   submission.mutate({ title: current.title, slots: current.slots, requestId }, {
     onSuccess: response => {
       if (draft.value?.id !== current.id) return
+      saveStatus.value = undefined
       result.value = response
       router.replace({ name: 'booking-new' })
     },
@@ -144,7 +149,7 @@ function openSchedule () {
     />
     <template v-else-if="data">
       <UiBanner
-        v-if="storageFailed"
+        v-if="saveStatus === 'unsaved'"
         state="error"
         text="Не удалось сохранить черновик на устройстве. Данные доступны в этой вкладке."
       />
@@ -152,7 +157,7 @@ function openSchedule () {
         :draft="draft"
         :rooms="data.rooms"
         :saving="sending || !!result"
-        :stored="stored"
+        :stored="saveStatus === 'saved'"
         :error="submitError?.message"
         @change="saveDraft"
         @submit="submit"
