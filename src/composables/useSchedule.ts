@@ -11,7 +11,7 @@ import { requestJson } from '../api.ts'
 import { timeMinutes, weekStart } from '../lib/calendar.ts'
 import { readCachedSchedule, saveCachedWeek } from '../lib/schedule-cache.ts'
 
-import type { ScheduleBooking, ScheduleEvent, ScheduleResponse } from '../types/schedule.ts'
+import type { ActiveScheduleBooking, ScheduleBooking, ScheduleEvent, ScheduleResponse } from '../types/schedule.ts'
 
 function getSchedule (weekStart: string, signal: AbortSignal, onNetworkError: () => void) {
   const params = new URLSearchParams({ weekStart })
@@ -29,9 +29,10 @@ function withTimeMinutes<T extends ScheduleEvent | ScheduleBooking> (item: T) {
 export function useSchedule (date: Ref<string>) {
   const selectedWeekStart = computed(() => weekStart(date.value))
 
-  const { sessionChecked } = storeToRefs(useSessionStore())
+  const { sessionChecked, user } = storeToRefs(useSessionStore())
   const {
     bookings,
+    loading: bookingsLoading,
     error: bookingsError,
     refresh: refreshBookings,
   } = useMyBookings(selectedWeekStart, date)
@@ -75,7 +76,10 @@ export function useSchedule (date: Ref<string>) {
 
     const events = source.events
       .filter(event => event.date === date.value)
-      .map(withTimeMinutes)
+      .map(event => ({
+        ...withTimeMinutes(event),
+        isMine: user.value !== null && event.ownerId === user.value.id,
+      }))
 
     return { rooms: source.rooms, events }
   })
@@ -84,10 +88,10 @@ export function useSchedule (date: Ref<string>) {
     const day = publicDay.value
     if (!day) return day
 
-    return {
-      ...day,
-      bookings: offline.value ? [] : bookings.value.map(withTimeMinutes),
-    }
+    const activeBookings = bookings.value.filter((booking): booking is ActiveScheduleBooking =>
+      booking.status === 'pending' || booking.status === 'confirmed'
+    )
+    return { ...day, bookings: activeBookings.map(withTimeMinutes) }
   })
 
   return {
@@ -98,6 +102,7 @@ export function useSchedule (date: Ref<string>) {
     loading: computed(() => offline.value ? cachedDay.value === undefined : weeklyScheduleQuery.isPending.value),
     error: computed(() => offline.value ? null : weeklyScheduleQuery.error.value),
     refresh: weeklyScheduleQuery.refetch,
+    bookingsLoading,
     bookingsError,
     refreshBookings,
   }

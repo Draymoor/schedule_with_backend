@@ -39,6 +39,7 @@ export function useMyBookings (week: Ref<string>, date: Ref<string>) {
 
   return {
     bookings,
+    loading: computed(() => enabled.value && query.isPending.value),
     error: computed(() => enabled.value ? query.error.value : null),
     refresh: query.refetch,
   }

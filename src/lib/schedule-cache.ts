@@ -16,6 +16,7 @@ const cachedScheduleSchema = z.object({
     title: z.string(),
     startTime: z.string(),
     endTime: z.string(),
+    ownerId: z.string().nullable().default(null),
     responsible: z.string(),
   })),
 })

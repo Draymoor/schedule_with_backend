@@ -5,11 +5,11 @@ import EventCard from './EventCard.vue'
 
 import { timeLabel } from '../lib/calendar.ts'
 
-import type { ScheduleEvent, ScheduleGridEvent, ScheduleRoom } from '../types/schedule.ts'
+import type { ScheduleEvent, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
 
 const props = defineProps<{
   rooms: ScheduleRoom[]
-  events: ScheduleGridEvent[]
+  items: ScheduleGridItem[]
 }>()
 defineEmits<{ select: [event: ScheduleEvent] }>()
 
@@ -19,19 +19,54 @@ const hourHeight = 56
 const edgeOffset = 8
 const contentHeight = (endHour - startHour) * hourHeight + edgeOffset * 2
 const hours = Array.from({ length: endHour - startHour + 1 }, (_, index) => startHour + index)
-const columns = computed(() => props.rooms.map(room => ({
-  room,
-  events: props.events.filter(event => event.roomId === room.id),
-})))
+
+interface OverlapGroup {
+  startMinutes: number
+  laneEnds: number[]
+  cards: { item: ScheduleGridItem, lane: number }[]
+}
+
+function groupItems (items: ScheduleGridItem[]) {
+  const groups: OverlapGroup[] = []
+  for (const item of items.sort((a, b) => a.startMinutes - b.startMinutes)) {
+    let group = groups.at(-1)
+    if (!group || group.laneEnds.every(end => end <= item.startMinutes)) {
+      group = { startMinutes: item.startMinutes, laneEnds: [], cards: [] }
+      groups.push(group)
+    }
+
+    const freeLane = group.laneEnds.findIndex(end => end <= item.startMinutes)
+    const lane = freeLane === -1 ? group.laneEnds.length : freeLane
+    group.laneEnds[lane] = item.endMinutes
+    group.cards.push({ item, lane })
+  }
+  return groups
+}
+
+const columns = computed(() => props.rooms.map(room => {
+  const items = props.items.filter(item => item.roomId === room.id)
+  const groups = groupItems(items)
+  const laneCount = Math.max(1, ...groups.map(group => group.laneEnds.length))
+  const minWidth = laneCount === 1 ? 160 : Math.min(320, 64 * (laneCount + 1))
+  return { room, groups, minWidth }
+}))
+
+const gridTemplateColumns = computed(() => [
+  '52px',
+  ...columns.value.map(column => `minmax(${column.minWidth}px, 1fr)`),
+].join(' '))
 
 function timePosition (minutes: number) {
   return edgeOffset + (minutes / 60 - startHour) * hourHeight
 }
 
-function eventStyle ({ startMinutes, endMinutes }: ScheduleGridEvent) {
+function cardStyle ({ startMinutes, endMinutes }: ScheduleGridItem, lane: number, laneCount: number) {
+  const laneOffset = (index: number) => `calc(4px + (100% - 4px) * ${index / laneCount})`
   return {
     top: `${timePosition(startMinutes)}px`,
     height: `${(endMinutes - startMinutes) / 60 * hourHeight - 4}px`,
+    left: laneOffset(lane),
+    right: laneOffset(laneCount - lane - 1),
   }
 }
 </script>
@@ -40,9 +75,7 @@ function eventStyle ({ startMinutes, endMinutes }: ScheduleGridEvent) {
   <section class="schedule-grid">
     <div
       class="schedule-grid__content"
-      :style="{
-        gridTemplateColumns: `52px repeat(${rooms.length}, minmax(160px, 1fr))`,
-      }"
+      :style="{ gridTemplateColumns }"
     >
       <div class="schedule-grid__corner" />
       <h2
@@ -73,13 +106,19 @@ function eventStyle ({ startMinutes, endMinutes }: ScheduleGridEvent) {
           class="schedule-grid__line"
           :style="{ top: `${timePosition(hour * 60)}px` }"
         />
-        <EventCard
-          v-for="event in column.events"
-          :key="event.id"
-          :event="event"
-          :style="eventStyle(event)"
-          @select="$emit('select', $event)"
-        />
+        <template
+          v-for="group in column.groups"
+          :key="group.startMinutes"
+        >
+          <EventCard
+            v-for="{ item, lane } in group.cards"
+            :key="`${'status' in item ? 'booking' : 'event'}:${item.id}`"
+            :item="item"
+            :compact="group.laneEnds.length > 1"
+            :style="cardStyle(item, lane, group.laneEnds.length)"
+            @select="$emit('select', $event)"
+          />
+        </template>
       </div>
     </div>
   </section>

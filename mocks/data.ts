@@ -22,6 +22,7 @@ export const rooms: ScheduleRoom[] = [
 export const events: ScheduleEvent[] = [
   {
     id: 'seminar',
+    ownerId: 'anna',
     date: demoDate,
     roomId: 'a101',
     title: 'Научный семинар',
@@ -31,6 +32,7 @@ export const events: ScheduleEvent[] = [
   },
   {
     id: 'lecture',
+    ownerId: null,
     date: demoDate,
     roomId: 'a102',
     title: 'Введение в программирование',
@@ -40,6 +42,7 @@ export const events: ScheduleEvent[] = [
   },
   {
     id: 'projects',
+    ownerId: null,
     date: demoDate,
     roomId: 'b201',
     title: 'Защита проектов',
@@ -49,6 +52,7 @@ export const events: ScheduleEvent[] = [
   },
   {
     id: 'workshop',
+    ownerId: 'anna',
     date: demoDate,
     roomId: 'a101',
     title: 'Практикум по анализу данных',
@@ -58,6 +62,7 @@ export const events: ScheduleEvent[] = [
   },
   {
     id: 'meeting',
+    ownerId: 'ivan',
     date: demoDate,
     roomId: 'b202',
     title: 'Встреча студенческого совета',
@@ -67,6 +72,7 @@ export const events: ScheduleEvent[] = [
   },
   {
     id: 'consultation',
+    ownerId: null,
     date: tomorrow,
     roomId: 'a102',
     title: 'Консультация по курсовым работам',

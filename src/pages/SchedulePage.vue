@@ -46,6 +46,7 @@ const {
   loading: scheduleLoading,
   error: scheduleError,
   refresh: refreshSchedule,
+  bookingsLoading,
   bookingsError,
   refreshBookings,
 } = useSchedule(selectedDate)
@@ -62,13 +63,18 @@ const roomOptions = computed(() => [
 
 const filterCount = computed(() => Number(!!search.value.trim()) + Number(!!roomId.value))
 const visibleRooms = computed(() => rooms.value.filter(room => !roomId.value || room.id === roomId.value))
-const visibleEvents = computed(() => {
+const visibleItems = computed(() => {
+  const day = schedule.value
+  if (!day) return []
+
   const query = search.value.trim().toLocaleLowerCase('ru')
-  return (schedule.value?.events ?? []).filter(event =>
-    (!roomId.value || event.roomId === roomId.value) &&
-    `${event.title} ${event.responsible}`.toLocaleLowerCase('ru').includes(query)
-  )
+  return [...day.events, ...day.bookings].filter(item => {
+    if (roomId.value && item.roomId !== roomId.value) return false
+    const text = 'responsible' in item ? `${item.title} ${item.responsible}` : item.title
+    return text.toLocaleLowerCase('ru').includes(query)
+  })
 })
+const scheduleEmpty = computed(() => !visibleItems.value.length && !bookingsLoading.value && !bookingsError.value)
 const selectedRoom = computed(() => rooms.value.find(room => room.id === selectedEvent.value?.roomId))
 
 function resetFilters () {
@@ -124,11 +130,11 @@ function openEvent (event: ScheduleEvent) {
       <ScheduleGrid
         v-if="schedule"
         :rooms="visibleRooms"
-        :events="visibleEvents"
+        :items="visibleItems"
         @select="openEvent"
       />
       <div
-        v-if="sessionError || scheduleLoading || scheduleError || !visibleEvents.length"
+        v-if="sessionError || scheduleLoading || scheduleError || scheduleEmpty"
         class="schedule-empty"
       >
         <UiEmptyState

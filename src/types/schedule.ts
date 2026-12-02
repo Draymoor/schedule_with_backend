@@ -10,12 +10,8 @@ export interface ScheduleEvent {
   title: string
   startTime: string
   endTime: string
+  ownerId: string | null
   responsible: string
-}
-
-export interface ScheduleGridEvent extends ScheduleEvent {
-  startMinutes: number
-  endMinutes: number
 }
 
 export interface ScheduleBooking {
@@ -26,6 +22,19 @@ export interface ScheduleBooking {
   startTime: string
   endTime: string
   status: 'pending' | 'confirmed' | 'rejected' | 'cancelled'
+}
+
+export interface ActiveScheduleBooking extends ScheduleBooking {
+  status: 'pending' | 'confirmed'
+}
+
+interface ScheduleGridEvent extends ScheduleEvent {
+  isMine: boolean
+}
+
+export type ScheduleGridItem = (ScheduleGridEvent | ActiveScheduleBooking) & {
+  startMinutes: number
+  endMinutes: number
 }
 
 export interface ScheduleResponse {
