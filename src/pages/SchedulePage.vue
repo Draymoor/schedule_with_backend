@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { DateTime } from 'luxon'
 
@@ -13,11 +13,12 @@ import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner } from
 import { useSchedule } from '../composables/useSchedule.ts'
 import { useSessionStore } from '../stores/session.ts'
 import { useConnectionStore } from '../stores/connection.ts'
-import { today } from '../lib/calendar.ts'
+import { localDate, today } from '../lib/calendar.ts'
 
 import type { ScheduleEvent } from '../types/schedule.ts'
 
 const router = useRouter()
+const route = useRoute()
 const { retry: retryConnection } = useConnectionStore()
 
 const session = useSessionStore()
@@ -30,7 +31,16 @@ const {
   logoutError,
 } = storeToRefs(session)
 
-const selectedDate = ref(today())
+const selectedDate = computed({
+  get () {
+    const date = route.query.date
+    if (typeof date === 'string' && localDate(date).toISODate() === date) return date
+    return today()
+  },
+  set (date: string) {
+    router.replace({ name: 'schedule', query: { ...route.query, date } })
+  },
+})
 const selectedEvent = ref<ScheduleEvent | null>(null)
 
 const detailsOpen = ref(false)
@@ -132,6 +142,7 @@ function openEvent (event: ScheduleEvent) {
         :rooms="visibleRooms"
         :items="visibleItems"
         @select="openEvent"
+        @edit-booking="router.push({ name: 'booking-edit', params: { id: $event } })"
       />
       <div
         v-if="sessionError || scheduleLoading || scheduleError || scheduleEmpty"

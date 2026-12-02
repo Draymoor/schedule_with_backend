@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto'
 import Fastify, { type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify'
 import cookie from '@fastify/cookie'
 
-import { events, rooms, users, type MockUser } from './data.ts'
+import { events, rooms, users as demoUsers, type MockUser } from './data.ts'
+import { bookingEditSchema } from '../src/lib/booking-form.ts'
 import { localDate, weekStart } from '../src/lib/calendar.ts'
 
-import type { ScheduleBooking, ScheduleResponse } from '../src/types/schedule.ts'
+import type { BookingEditInput, BookingEditResponse, ScheduleBooking, ScheduleResponse } from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
 
 const sessionCookie = 'schedule_session'
@@ -39,6 +40,7 @@ function sessionResponse (user: MockUser | undefined): SessionResponse {
 export function createMockServer (options: FastifyServerOptions = {}) {
   const server = Fastify(options)
   const sessions = new Map<string, string>()
+  const users = structuredClone(demoUsers)
 
   server.register(cookie)
   server.addHook('onRequest', async (_request, reply) => {
@@ -48,6 +50,18 @@ export function createMockServer (options: FastifyServerOptions = {}) {
   function currentUser (request: FastifyRequest) {
     const userId = sessions.get(request.cookies[sessionCookie] ?? '')
     return users.find(user => user.id === userId)
+  }
+
+  function findOwnBooking (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
+    const user = currentUser(request)
+    if (!user) {
+      reply.code(401).send({ message: 'Для доступа к заявке нужно войти' })
+      return
+    }
+
+    const booking = user.bookings.find(booking => booking.id === request.params.id)
+    if (!booking) reply.code(404).send({ message: 'Заявка не найдена' })
+    return booking
   }
 
   server.get<{ Reply: SessionResponse }>('/api/session', async request =>
@@ -102,6 +116,35 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     if (!user) return reply.code(401).send({ message: 'Для просмотра бронирований нужно войти' })
 
     return user.bookings.filter(booking => weekStart(booking.date) === request.query.weekStart)
+  })
+
+  server.get<{
+    Params: { id: string }
+    Reply: { 200: BookingEditResponse } & Record<401 | 404, { message: string }>
+  }>('/api/me/bookings/:id', async (request, reply) => {
+    const booking = findOwnBooking(request, reply)
+    if (!booking) return reply
+    return { booking, rooms }
+  })
+
+  server.patch<{
+    Params: { id: string }
+    Body: BookingEditInput
+    Reply: { 200: ScheduleBooking } & Record<400 | 401 | 404 | 409, { message: string }>
+  }>('/api/me/bookings/:id', async (request, reply) => {
+    const booking = findOwnBooking(request, reply)
+    if (!booking) return reply
+    if (booking.status !== 'pending') {
+      return reply.code(409).send({ message: 'Изменить можно только заявку на согласовании' })
+    }
+
+    const result = bookingEditSchema.safeParse(request.body)
+    if (!result.success) return reply.code(400).send({ message: result.error.issues[0]!.message })
+    if (!rooms.some(room => room.id === result.data.roomId)) {
+      return reply.code(400).send({ message: 'Аудитория не найдена' })
+    }
+
+    return Object.assign(booking, result.data)
   })
 
   return server

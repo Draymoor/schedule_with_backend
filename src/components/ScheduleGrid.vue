@@ -11,14 +11,20 @@ const props = defineProps<{
   rooms: ScheduleRoom[]
   items: ScheduleGridItem[]
 }>()
-defineEmits<{ select: [event: ScheduleEvent] }>()
+defineEmits<{
+  select: [event: ScheduleEvent]
+  editBooking: [id: string]
+}>()
 
-const startHour = 8
+const startHour = computed(() => {
+  const firstMinute = props.items.reduce((first, item) => Math.min(first, item.startMinutes), 8 * 60)
+  return Math.floor(firstMinute / 60)
+})
 const endHour = 24
 const hourHeight = 56
 const edgeOffset = 8
-const contentHeight = (endHour - startHour) * hourHeight + edgeOffset * 2
-const hours = Array.from({ length: endHour - startHour + 1 }, (_, index) => startHour + index)
+const contentHeight = computed(() => (endHour - startHour.value) * hourHeight + edgeOffset * 2)
+const hours = computed(() => Array.from({ length: endHour - startHour.value + 1 }, (_, index) => startHour.value + index))
 
 interface OverlapGroup {
   startMinutes: number
@@ -57,7 +63,7 @@ const gridTemplateColumns = computed(() => [
 ].join(' '))
 
 function timePosition (minutes: number) {
-  return edgeOffset + (minutes / 60 - startHour) * hourHeight
+  return edgeOffset + (minutes / 60 - startHour.value) * hourHeight
 }
 
 function cardStyle ({ startMinutes, endMinutes }: ScheduleGridItem, lane: number, laneCount: number) {
@@ -117,6 +123,7 @@ function cardStyle ({ startMinutes, endMinutes }: ScheduleGridItem, lane: number
             :compact="group.laneEnds.length > 1"
             :style="cardStyle(item, lane, group.laneEnds.length)"
             @select="$emit('select', $event)"
+            @edit-booking="$emit('editBooking', $event)"
           />
         </template>
       </div>

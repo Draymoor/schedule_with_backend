@@ -28,6 +28,13 @@ export interface ActiveScheduleBooking extends ScheduleBooking {
   status: 'pending' | 'confirmed'
 }
 
+export type BookingEditInput = Pick<ScheduleBooking, 'title' | 'roomId' | 'date' | 'startTime' | 'endTime'>
+
+export interface BookingEditResponse {
+  booking: ScheduleBooking
+  rooms: ScheduleRoom[]
+}
+
 interface ScheduleGridEvent extends ScheduleEvent {
   isMine: boolean
 }

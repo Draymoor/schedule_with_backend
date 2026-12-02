@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import UiButton from '../components/UiButton.vue'
 import UiField from '../components/UiField.vue'
@@ -9,6 +9,7 @@ import { useLoginForm } from '../composables/useLoginForm.ts'
 import { useConnectionStore } from '../stores/connection.ts'
 
 const router = useRouter()
+const route = useRoute()
 const { retry: retryConnection } = useConnectionStore()
 
 const {
@@ -28,7 +29,12 @@ async function login () {
   const success = await submit()
   if (!success) return
 
-  await router.replace({ name: 'schedule' })
+  const bookingId = route.query.bookingId
+  if (typeof bookingId === 'string' && bookingId) {
+    await router.replace({ name: 'booking-edit', params: { id: bookingId } })
+  } else {
+    await router.replace({ name: 'schedule' })
+  }
 }
 </script>
 

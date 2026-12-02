@@ -3,12 +3,14 @@ import { createRouter, createWebHistory } from 'vue-router'
 import SchedulePage from './pages/SchedulePage.vue'
 import ComponentsPage from './pages/ComponentsPage.vue'
 import LoginPage from './pages/LoginPage.vue'
+import BookingEditPage from './pages/BookingEditPage.vue'
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/', name: 'schedule', component: SchedulePage },
     { path: '/login', name: 'login', component: LoginPage },
+    { path: '/bookings/:id/edit', name: 'booking-edit', component: BookingEditPage, props: true },
     { path: '/components', name: 'components', component: ComponentsPage },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

@@ -4,7 +4,10 @@ import { computed } from 'vue'
 import type { ScheduleEvent, ScheduleGridItem } from '../types/schedule.ts'
 
 const props = defineProps<{ item: ScheduleGridItem, compact?: boolean }>()
-const emit = defineEmits<{ select: [event: ScheduleEvent] }>()
+const emit = defineEmits<{
+  select: [event: ScheduleEvent]
+  editBooking: [id: string]
+}>()
 
 const bookingLabels = {
   confirmed: 'Моя бронь',
@@ -31,8 +34,11 @@ const timeLabel = computed(() => {
 
 function selectItem () {
   const item = props.item
-  if ('status' in item) return
-  emit('select', item)
+  if ('status' in item) {
+    if (item.status === 'pending') emit('editBooking', item.id)
+  } else {
+    emit('select', item)
+  }
 }
 </script>
 

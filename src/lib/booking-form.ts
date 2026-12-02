@@ -1,0 +1,23 @@
+import { z } from 'zod'
+
+import { timeMinutes } from './calendar.ts'
+
+const clockTime = z.iso.time({ precision: -1, error: 'Введите время от 00:00 до 23:59' })
+
+export const bookingEditSchema = z.object({
+  title: z.string().trim().min(1, 'Укажите название мероприятия'),
+  roomId: z.string().min(1, 'Выберите аудиторию'),
+  date: z.iso.date('Укажите дату мероприятия'),
+  startTime: clockTime,
+  endTime: z.union([clockTime, z.literal('24:00')], { error: 'Введите время от 00:00 до 24:00' }),
+}).superRefine(({ startTime, endTime }, context) => {
+  const invalidTime = context.issues.some(issue => issue.path?.[0] === 'startTime' || issue.path?.[0] === 'endTime')
+  if (invalidTime) return
+
+  const minutes = timeMinutes(endTime) - timeMinutes(startTime)
+  if (minutes <= 0) {
+    context.addIssue({ code: 'custom', message: 'Окончание должно быть позже начала' })
+  } else if (minutes < 15) {
+    context.addIssue({ code: 'custom', message: 'Минимальная длительность — 15 минут' })
+  }
+})

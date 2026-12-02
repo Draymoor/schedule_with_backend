@@ -1,6 +1,6 @@
 interface JsonRequestOptions {
-  signal: AbortSignal
-  method?: 'GET' | 'POST'
+  signal?: AbortSignal
+  method?: 'GET' | 'POST' | 'PATCH'
   json?: unknown
   onNetworkError?: () => void
 }
@@ -25,7 +25,7 @@ export async function requestJson<T> (path: string, options: JsonRequestOptions)
 
     return await response.json()
   } catch (error) {
-    signal.throwIfAborted()
+    signal?.throwIfAborted()
     if (!(error instanceof TypeError)) throw error
 
     onNetworkError?.()
