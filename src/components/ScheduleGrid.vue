@@ -3,13 +3,13 @@ import { computed } from 'vue'
 
 import EventCard from './EventCard.vue'
 
-import { timeMinutes, timeLabel } from '../lib/calendar.ts'
+import { timeLabel } from '../lib/calendar.ts'
 
-import type { ScheduleEvent, ScheduleRoom } from '../types/schedule.ts'
+import type { ScheduleEvent, ScheduleGridEvent, ScheduleRoom } from '../types/schedule.ts'
 
 const props = defineProps<{
   rooms: ScheduleRoom[]
-  events: ScheduleEvent[]
+  events: ScheduleGridEvent[]
 }>()
 defineEmits<{ select: [event: ScheduleEvent] }>()
 
@@ -28,12 +28,10 @@ function timePosition (minutes: number) {
   return edgeOffset + (minutes / 60 - startHour) * hourHeight
 }
 
-function eventStyle (event: ScheduleEvent) {
-  const start = timeMinutes(event.startTime)
-  const end = timeMinutes(event.endTime)
+function eventStyle ({ startMinutes, endMinutes }: ScheduleGridEvent) {
   return {
-    top: `${timePosition(start)}px`,
-    height: `${(end - start) / 60 * hourHeight - 4}px`,
+    top: `${timePosition(startMinutes)}px`,
+    height: `${(endMinutes - startMinutes) / 60 * hourHeight - 4}px`,
   }
 }
 </script>

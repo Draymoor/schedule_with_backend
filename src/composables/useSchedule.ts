@@ -7,10 +7,18 @@ import { useMyBookings } from './useMyBookings.ts'
 import { useSessionStore } from '../stores/session.ts'
 import { useConnectionStore } from '../stores/connection.ts'
 
-import { weekStart } from '../lib/calendar.ts'
+import { timeMinutes, weekStart } from '../lib/calendar.ts'
 import { readCachedSchedule, saveCachedWeek } from '../lib/schedule-cache.ts'
 
-import type { ScheduleResponse } from '../types/schedule.ts'
+import type { ScheduleBooking, ScheduleEvent, ScheduleResponse } from '../types/schedule.ts'
+
+function withTimeMinutes<T extends ScheduleEvent | ScheduleBooking> (item: T) {
+  return {
+    ...item,
+    startMinutes: timeMinutes(item.startTime),
+    endMinutes: timeMinutes(item.endTime),
+  }
+}
 
 export function useSchedule (date: Ref<string>) {
   const selectedWeekStart = computed(() => weekStart(date.value))
@@ -28,7 +36,6 @@ export function useSchedule (date: Ref<string>) {
 
   const canFetchSchedule = computed(() => sessionChecked.value && !offline.value)
 
-  // 2. делать какое-нибудь преобразование в luxon, время в минуты и т.п.
   const weeklyScheduleQuery = useQuery({
     queryKey: ['schedule', selectedWeekStart] as const,
     enabled: canFetchSchedule,
@@ -64,21 +71,24 @@ export function useSchedule (date: Ref<string>) {
     if (active) cachedDay.value = cached
   }, { immediate: true })
 
+  const publicDay = computed(() => {
+    const source = offline.value ? cachedDay.value : weeklyScheduleQuery.data.value
+    if (!source) return source
+
+    const events = source.events
+      .filter(event => event.date === date.value)
+      .map(withTimeMinutes)
+
+    return { rooms: source.rooms, events }
+  })
+
   const schedule = computed(() => {
-    if (offline.value) {
-      const day = cachedDay.value
-      if (!day) return day
-
-      return { rooms: day.rooms, events: day.events, bookings: [] }
-    }
-
-    const weeklySchedule = weeklyScheduleQuery.data.value
-    if (!weeklySchedule) return
+    const day = publicDay.value
+    if (!day) return day
 
     return {
-      rooms: weeklySchedule.rooms,
-      events: weeklySchedule.events.filter(event => event.date === date.value),
-      bookings: bookings.value,
+      ...day,
+      bookings: offline.value ? [] : bookings.value.map(withTimeMinutes),
     }
   })
 

@@ -13,6 +13,11 @@ export interface ScheduleEvent {
   responsible: string
 }
 
+export interface ScheduleGridEvent extends ScheduleEvent {
+  startMinutes: number
+  endMinutes: number
+}
+
 export interface ScheduleBooking {
   id: string
   date: string
