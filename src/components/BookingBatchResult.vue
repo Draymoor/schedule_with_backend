@@ -6,6 +6,7 @@ import UiIcon from './UiIcon.vue'
 import UiSheet from './UiSheet.vue'
 
 import { localDate } from '../lib/calendar.ts'
+import { formatCount } from '../lib/format-count.ts'
 
 import type { BookingBatchResult, ScheduleRoom } from '../types/schedule.ts'
 
@@ -25,14 +26,13 @@ const groups = computed(() => {
   ]
 })
 
-// сложно читать
 const summary = computed(() => {
   const total = props.result.bookings.length
-  const plural = new Intl.PluralRules('ru').select(total)
-  const labels = { one: 'заявка отправлена', few: 'заявки отправлены' }
-  const sent = plural === 'one' || plural === 'few' ? labels[plural] : 'заявок отправлено'
+  const sent = formatCount(total, 'заявка отправлена', 'заявки отправлены', 'заявок отправлено')
   const collisions = props.result.conflicts.length
-  return collisions ? `${total} ${sent} · ${collisions} с пересечением` : `${total} ${sent}`
+  if (!collisions) return sent
+
+  return `${sent} · ${collisions} с пересечением`
 })
 
 function roomName (id: string) {

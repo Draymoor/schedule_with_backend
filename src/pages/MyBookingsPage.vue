@@ -13,6 +13,7 @@ import UiIcon from '../components/UiIcon.vue'
 import { useBookingList } from '../composables/useBookingList.ts'
 import { useBookingDraftStore } from '../stores/booking-drafts.ts'
 import { useSessionStore } from '../stores/session.ts'
+import { formatCount } from '../lib/format-count.ts'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,25 +29,14 @@ const bookings = computed(() => data.value?.bookings ?? [])
 const rooms = computed(() => data.value?.rooms ?? [])
 const total = computed(() => bookings.value.length + drafts.value.length)
 
-// выделить бы это в отдельный файл
-const plurals = new Intl.PluralRules('ru')
-function countLabel (count: number, one: string, few: string, many: string) {
-  const form = plurals.select(count)
-  if (form === 'one') return `${count} ${one}`
-  if (form === 'few') return `${count} ${few}`
-  return `${count} ${many}`
-}
-
 const summary = computed(() => {
-  const parts = [countLabel(total.value, 'заявка', 'заявки', 'заявок')]
+  const parts = [formatCount(total.value, 'заявка', 'заявки', 'заявок')]
   if (drafts.value.length) {
-    parts.push(countLabel(drafts.value.length, 'черновик', 'черновика', 'черновиков'))
+    parts.push(formatCount(drafts.value.length, 'черновик', 'черновика', 'черновиков'))
   }
 
   const pending = bookings.value.filter(booking => booking.status === 'pending').length
-  const verb = plurals.select(pending) === 'one' ? 'ожидает' : 'ожидают'
-
-  parts.push(`${pending} ${verb} решения`)
+  parts.push(formatCount(pending, 'ожидает решения', 'ожидают решения'))
   return parts.join(' · ')
 })
 
