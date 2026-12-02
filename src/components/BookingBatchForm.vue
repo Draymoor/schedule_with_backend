@@ -32,12 +32,28 @@ const fields = computed<BookingEditInput>({
   },
 })
 
-// сложные computed - не ясна семантика
-const validation = computed(() => bookingEditSchema.safeParse(fields.value))
+const slotValidation = computed(() => bookingEditSchema.safeParse(fields.value))
 const showErrors = ref(false)
-const hasPendingSlot = computed(() => props.draft.editingIndex !== null || Object.values(props.draft.fields).some(Boolean))
-const ready = computed(() => !hasPendingSlot.value && props.draft.slots.length > 0 &&
-  props.draft.slots.every(slot => bookingEditSchema.safeParse({ ...slot, title: props.draft.title }).success))
+
+const editingSlot = computed(() => props.draft.editingIndex !== null)
+const hasUncommittedSlot = computed(() => {
+  if (editingSlot.value) return true
+
+  const { fields, slots } = props.draft
+  if (fields.roomId || fields.startTime || fields.endTime) return true
+
+  // У первого интервала сегодняшняя дата уже заполнена. После добавления даты очищаются.
+  return slots.length > 0 && fields.date !== ''
+})
+
+const canSubmit = computed(() => {
+  const { requestId, slots, title } = props.draft
+  if (props.saving || !slots.length) return false
+  if (requestId) return true
+  if (hasUncommittedSlot.value) return false
+
+  return slots.every(slot => bookingEditSchema.safeParse({ ...slot, title }).success)
+})
 
 const emptyFields = { date: '', roomId: '', startTime: '', endTime: '' }
 
@@ -45,7 +61,7 @@ function commitSlot () {
   if (locked.value) return
   showErrors.value = true
 
-  const result = validation.value
+  const result = slotValidation.value
   if (!result.success) return
 
   const { title, ...slot } = result.data
@@ -63,7 +79,7 @@ function commitSlot () {
 
 function editSlot (index: number) {
   const slot = props.draft.slots[index]
-  if (locked.value || hasPendingSlot.value || !slot) return
+  if (locked.value || hasUncommittedSlot.value || !slot) return
 
   showErrors.value = true
   emit('change', { ...props.draft, fields: { ...slot }, editingIndex: index })
@@ -93,7 +109,8 @@ function removeSlot (index: number) {
 }
 
 function submit () {
-  if (props.saving || (!props.draft.requestId && !ready.value)) return
+  if (!canSubmit.value) return
+
   emit('submit')
 }
 </script>
@@ -110,7 +127,7 @@ function submit () {
         v-model="fields"
         class="booking-fields--batch"
         :rooms="rooms"
-        :validation="validation"
+        :validation="slotValidation"
         :disabled="locked"
         :show-errors="showErrors"
       />
@@ -133,7 +150,7 @@ function submit () {
           <UiIconButton
             icon="pencil"
             :label="`Изменить интервал ${index + 1}`"
-            :disabled="locked || hasPendingSlot"
+            :disabled="locked || hasUncommittedSlot"
             @click="editSlot(index)"
           />
           <UiIconButton
@@ -154,10 +171,10 @@ function submit () {
             variant="secondary"
             @click="commitSlot"
           >
-            {{ draft.editingIndex === null ? 'Добавить ещё' : 'Сохранить изменения' }}
+            {{ editingSlot ? 'Сохранить изменения' : 'Добавить ещё' }}
           </UiButton>
           <UiButton
-            v-if="hasPendingSlot && draft.slots.length"
+            v-if="hasUncommittedSlot && draft.slots.length"
             variant="ghost"
             @click="cancelSlot"
           >
@@ -166,7 +183,7 @@ function submit () {
         </template>
       </section>
 
-      <p v-if="hasPendingSlot && draft.slots.length && !locked">
+      <p v-if="hasUncommittedSlot && draft.slots.length && !locked">
         Чтобы отправить набор, сохраните или отмените правку интервала.
       </p>
 
@@ -183,7 +200,7 @@ function submit () {
     >
       <UiButton
         type="submit"
-        :disabled="!draft.requestId && !ready"
+        :disabled="!canSubmit"
         :loading="saving"
       >
         {{ draft.requestId && !saving ? 'Повторить отправку' : 'Отправить' }}
