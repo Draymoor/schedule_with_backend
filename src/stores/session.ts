@@ -15,8 +15,10 @@ export const useSessionStore = defineStore('session', () => {
   const { markOffline } = connection
 
   const sessionChecked = ref(false)
-  const changing = useIsMutating({ mutationKey: ['session'] }) // кому это нужно?
-  let authRequest: AbortController | undefined // зачем?
+
+  const authMutationCount = useIsMutating({ mutationKey: ['session'] })
+  const authPending = computed(() => authMutationCount.value > 0)
+  let authAbortController: AbortController | undefined
 
   const session = useQuery({
     queryKey: ['session'],
@@ -27,7 +29,7 @@ export const useSessionStore = defineStore('session', () => {
       sessionChecked.value = true
       return result
     },
-    enabled: computed(() => !offline.value && changing.value === 0),
+    enabled: computed(() => !offline.value && !authPending.value),
     retry: false,
     networkMode: 'always',
   })
@@ -55,13 +57,13 @@ export const useSessionStore = defineStore('session', () => {
         if (offline.value) throw new Error('Для входа и выхода нужно подключение к сети.')
 
         const controller = new AbortController()
-        authRequest = controller
+        authAbortController = controller
         try {
           const result = await request(controller.signal, variables)
           controller.signal.throwIfAborted()
           return result
         } finally {
-          if (authRequest === controller) authRequest = undefined
+          if (authAbortController === controller) authAbortController = undefined
         }
       },
       onMutate: async () => {
@@ -87,7 +89,7 @@ export const useSessionStore = defineStore('session', () => {
     }
 
     sessionChecked.value = false
-    authRequest?.abort()
+    authAbortController?.abort()
 
     client.cancelQueries({ queryKey: ['session'] })
     client.cancelQueries({ queryKey: ['bookings'] })
@@ -96,18 +98,32 @@ export const useSessionStore = defineStore('session', () => {
     client.setQueryData<SessionResponse>(['session'], { user: null })
   }, { immediate: true, flush: 'sync' })
 
-  // очень много computed со сложными тернарками
+  const user = computed(() => {
+    if (offline.value || !sessionChecked.value) return null
+    return session.data.value?.user ?? null
+  })
+
+  const loading = computed(() => {
+    if (offline.value) return false
+    if (session.isPending.value) return true
+    return !sessionChecked.value && session.isFetching.value
+  })
+
+  const error = computed(() => offline.value ? null : session.error.value)
+  const loginError = computed(() => offline.value ? null : loginMutation.error.value)
+  const logoutError = computed(() => offline.value ? null : logoutMutation.error.value)
+
   return {
     sessionChecked,
-    user: computed(() => !offline.value && sessionChecked.value ? session.data.value?.user ?? null : null),
-    loading: computed(() => !offline.value && (session.isPending.value || (!sessionChecked.value && session.isFetching.value))),
-    error: computed(() => offline.value ? null : session.error.value),
+    user,
+    loading,
+    error,
     refresh: session.refetch,
-    pending: computed(() => changing.value > 0),
+    pending: authPending,
     login: loginMutation.mutateAsync,
-    loginError: computed(() => offline.value ? null : loginMutation.error.value),
+    loginError,
     resetLogin: loginMutation.reset,
     logout: logoutMutation.mutate,
-    logoutError: computed(() => offline.value ? null : logoutMutation.error.value),
+    logoutError,
   }
 })
