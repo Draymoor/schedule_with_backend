@@ -84,7 +84,12 @@ const visibleItems = computed(() => {
     return text.toLocaleLowerCase('ru').includes(query)
   })
 })
-const scheduleEmpty = computed(() => !visibleItems.value.length && !bookingsLoading.value && !bookingsError.value)
+const gridLoading = computed(() => scheduleLoading.value && !schedule.value && !sessionError.value)
+const scheduleEmpty = computed(() => {
+  if (!schedule.value || bookingsLoading.value || bookingsError.value) return false
+
+  return visibleItems.value.length === 0
+})
 const selectedRoom = computed(() => rooms.value.find(room => room.id === selectedEvent.value?.roomId))
 
 function resetFilters () {
@@ -138,14 +143,15 @@ function openEvent (event: ScheduleEvent) {
     </div>
     <div class="schedule-body">
       <ScheduleGrid
-        v-if="schedule"
+        v-if="schedule || gridLoading"
         :rooms="visibleRooms"
         :items="visibleItems"
+        :loading="gridLoading"
         @select="openEvent"
         @edit-booking="router.push({ name: 'booking-edit', params: { id: $event } })"
       />
       <div
-        v-if="sessionError || scheduleLoading || scheduleError || scheduleEmpty"
+        v-if="sessionError || scheduleError || cacheMiss || scheduleEmpty"
         class="schedule-empty"
       >
         <UiEmptyState
@@ -155,11 +161,6 @@ function openEvent (event: ScheduleEvent) {
           icon="alert-triangle"
           action-label="Повторить"
           @action="refreshSession()"
-        />
-        <UiEmptyState
-          v-else-if="scheduleLoading"
-          title="Загружаем расписание"
-          description="Получаем аудитории и события за выбранную неделю."
         />
         <UiEmptyState
           v-else-if="scheduleError"

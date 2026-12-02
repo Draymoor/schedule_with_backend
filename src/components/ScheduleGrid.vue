@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import EventCard from './EventCard.vue'
+import UiSkeleton from './UiSkeleton.vue'
 
 import { timeLabel } from '../lib/calendar.ts'
 
@@ -10,6 +11,7 @@ import type { ScheduleEvent, ScheduleGridItem, ScheduleRoom } from '../types/sch
 const props = defineProps<{
   rooms: ScheduleRoom[]
   items: ScheduleGridItem[]
+  loading?: boolean
 }>()
 defineEmits<{
   select: [event: ScheduleEvent]
@@ -49,13 +51,26 @@ function groupItems (items: ScheduleGridItem[]) {
   return groups
 }
 
-const columns = computed(() => props.rooms.map(room => {
-  const items = props.items.filter(item => item.roomId === room.id)
-  const groups = groupItems(items)
-  const laneCount = Math.max(1, ...groups.map(group => group.laneEnds.length))
-  const minWidth = laneCount === 1 ? 160 : Math.min(320, 64 * (laneCount + 1))
-  return { room, groups, minWidth }
-}))
+const skeletonColumns = Array.from({ length: 3 }, (_, index) => {
+  const staggered = index % 2 === 1
+  const hours = staggered ? [11, 15, 19] : [9, 13, 17, 21]
+  const duration = staggered ? 120 : 90
+  const skeletons = hours.map(hour => ({ startMinutes: hour * 60, endMinutes: hour * 60 + duration }))
+
+  return { id: `skeleton-${index}`, name: '', minWidth: 128, groups: [], skeletons }
+})
+
+const columns = computed(() => {
+  if (props.loading) return skeletonColumns
+
+  return props.rooms.map(room => {
+    const items = props.items.filter(item => item.roomId === room.id)
+    const groups = groupItems(items)
+    const laneCount = Math.max(1, ...groups.map(group => group.laneEnds.length))
+    const minWidth = laneCount === 1 ? 160 : Math.min(320, 64 * (laneCount + 1))
+    return { ...room, groups, minWidth, skeletons: [] }
+  })
+})
 
 const gridTemplateColumns = computed(() => [
   '52px',
@@ -66,7 +81,11 @@ function timePosition (minutes: number) {
   return edgeOffset + (minutes / 60 - startHour.value) * hourHeight
 }
 
-function cardStyle ({ startMinutes, endMinutes }: ScheduleGridItem, lane: number, laneCount: number) {
+function cardStyle (
+  { startMinutes, endMinutes }: Pick<ScheduleGridItem, 'startMinutes' | 'endMinutes'>,
+  lane = 0,
+  laneCount = 1
+) {
   const laneOffset = (index: number) => `calc(4px + (100% - 4px) * ${index / laneCount})`
   return {
     top: `${timePosition(startMinutes)}px`,
@@ -84,13 +103,20 @@ function cardStyle ({ startMinutes, endMinutes }: ScheduleGridItem, lane: number
       :style="{ gridTemplateColumns }"
     >
       <div class="schedule-grid__corner" />
-      <h2
-        v-for="room in rooms"
-        :key="room.id"
+      <div
+        v-for="column in columns"
+        :key="column.id"
         class="schedule-grid__heading"
       >
-        {{ room.name }}
-      </h2>
+        <UiSkeleton
+          v-if="loading"
+          class="schedule-grid__room-skeleton"
+        />
+        <h2 v-else>
+          {{ column.name }}
+        </h2>
+      </div>
+
       <div
         class="schedule-grid__times"
         :style="{ height: `${contentHeight}px` }"
@@ -103,7 +129,7 @@ function cardStyle ({ startMinutes, endMinutes }: ScheduleGridItem, lane: number
       </div>
       <div
         v-for="column in columns"
-        :key="column.room.id"
+        :key="column.id"
         class="schedule-grid__column"
       >
         <div
@@ -112,6 +138,15 @@ function cardStyle ({ startMinutes, endMinutes }: ScheduleGridItem, lane: number
           class="schedule-grid__line"
           :style="{ top: `${timePosition(hour * 60)}px` }"
         />
+
+        <UiSkeleton
+          v-for="slot in column.skeletons"
+          :key="slot.startMinutes"
+          type="card"
+          class="schedule-grid__card-skeleton"
+          :style="cardStyle(slot)"
+        />
+
         <template
           v-for="group in column.groups"
           :key="group.startMinutes"
@@ -159,7 +194,18 @@ function cardStyle ({ startMinutes, endMinutes }: ScheduleGridItem, lane: number
   display: grid;
   place-items: center;
   border-left: 1px solid var(--color-border);
+}
+.schedule-grid__heading h2 {
   font: var(--typography-label);
+}
+.schedule-grid__room-skeleton {
+  width: 48px;
+  height: 12px;
+  border-radius: var(--radius-4);
+}
+.schedule-grid__card-skeleton {
+  position: absolute;
+  width: auto;
 }
 .schedule-grid__corner {
   left: 0;
