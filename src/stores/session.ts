@@ -3,17 +3,9 @@ import { defineStore, storeToRefs } from 'pinia'
 import { mutationOptions, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { useConnectionStore } from './connection.ts'
+import { requestJson } from '../api.ts'
 
 import type { LoginCredentials, SessionResponse } from '../types/session.ts'
-
-export class SessionError extends Error {
-  status: number
-
-  constructor (status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
 
 export const useSessionStore = defineStore('session', () => {
   const client = useQueryClient()
@@ -26,24 +18,10 @@ export const useSessionStore = defineStore('session', () => {
   const changing = useIsMutating({ mutationKey: ['session'] }) // кому это нужно?
   let authRequest: AbortController | undefined // зачем?
 
-  async function requestSession (path: string, options?: RequestInit): Promise<SessionResponse> {
-    const response = await fetch(`/api/${path}`, options).catch(error => {
-      // упростить бы - нужно заняться вынесением API клиента
-      if (options?.signal?.aborted) throw error
-      markOffline()
-      throw new Error('Не удалось связаться с сервером. Попробуйте ещё раз.')
-    })
-
-    if (!response.ok) {
-      throw new SessionError(response.status, 'Не удалось выполнить запрос. Попробуйте ещё раз.')
-    }
-    return response.json()
-  }
-
   const session = useQuery({
     queryKey: ['session'],
     queryFn: async ({ signal }) => {
-      const result = await requestSession('session', { signal })
+      const result = await requestJson<SessionResponse>('/session', { signal, onNetworkError: markOffline })
       signal.throwIfAborted()
 
       sessionChecked.value = true
@@ -55,16 +33,16 @@ export const useSessionStore = defineStore('session', () => {
   })
 
   function login (signal: AbortSignal, credentials: LoginCredentials) {
-    return requestSession('login', {
+    return requestJson<SessionResponse>('/login', {
       method: 'POST',
       signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(credentials),
+      json: credentials,
+      onNetworkError: markOffline,
     })
   }
 
   function logout (signal: AbortSignal) {
-    return requestSession('logout', { method: 'POST', signal })
+    return requestJson<SessionResponse>('/logout', { method: 'POST', signal, onNetworkError: markOffline })
   }
 
   function sessionMutationOptions<TVariables = void> (

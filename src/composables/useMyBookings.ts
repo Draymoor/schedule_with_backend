@@ -2,8 +2,14 @@ import { computed, type Ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 
 import { useSessionStore } from '../stores/session.ts'
+import { ApiError, requestJson } from '../api.ts'
 
 import type { ScheduleBooking } from '../types/schedule.ts'
+
+function getMyBookings (weekStart: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ weekStart })
+  return requestJson<ScheduleBooking[]>(`/me/bookings?${params}`, { signal })
+}
 
 export function useMyBookings (week: Ref<string>, date: Ref<string>) {
   const session = useSessionStore()
@@ -13,13 +19,14 @@ export function useMyBookings (week: Ref<string>, date: Ref<string>) {
   const query = useQuery({
     queryKey: ['bookings', week, userId] as const,
     enabled,
-    queryFn: async ({ queryKey: [, weekStart], signal }): Promise<ScheduleBooking[]> => {
-      const params = new URLSearchParams({ weekStart })
-      const response = await fetch(`/api/me/bookings?${params}`, { signal })
-      signal.throwIfAborted()
-      if (response.status === 401) await session.refresh()
-      if (!response.ok) throw new Error('Не удалось загрузить личные бронирования')
-      return response.json()
+    queryFn: async ({ queryKey: [, weekStart], signal }) => {
+      try {
+        return await getMyBookings(weekStart, signal)
+      } catch (error) {
+        signal.throwIfAborted()
+        if (error instanceof ApiError && error.status === 401) await session.refresh()
+        throw error
+      }
     },
     retry: false,
     networkMode: 'always',

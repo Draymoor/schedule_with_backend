@@ -7,10 +7,16 @@ import { useMyBookings } from './useMyBookings.ts'
 import { useSessionStore } from '../stores/session.ts'
 import { useConnectionStore } from '../stores/connection.ts'
 
+import { requestJson } from '../api.ts'
 import { timeMinutes, weekStart } from '../lib/calendar.ts'
 import { readCachedSchedule, saveCachedWeek } from '../lib/schedule-cache.ts'
 
 import type { ScheduleBooking, ScheduleEvent, ScheduleResponse } from '../types/schedule.ts'
+
+function getSchedule (weekStart: string, signal: AbortSignal, onNetworkError: () => void) {
+  const params = new URLSearchParams({ weekStart })
+  return requestJson<ScheduleResponse>(`/schedule?${params}`, { signal, onNetworkError })
+}
 
 function withTimeMinutes<T extends ScheduleEvent | ScheduleBooking> (item: T) {
   return {
@@ -40,15 +46,7 @@ export function useSchedule (date: Ref<string>) {
     queryKey: ['schedule', selectedWeekStart] as const,
     enabled: canFetchSchedule,
     queryFn: async ({ queryKey: [, weekStart], signal }) => {
-      const params = new URLSearchParams({ weekStart })
-      const response = await fetch(`/api/schedule?${params}`, { signal }).catch(error => {
-        // дубликат типа
-        if (!signal.aborted) markOffline()
-        throw error
-      })
-      if (!response.ok) throw new Error('Не удалось загрузить расписание')
-
-      const schedule: ScheduleResponse = await response.json()
+      const schedule = await getSchedule(weekStart, signal, markOffline)
       signal.throwIfAborted()
 
       await saveCachedWeek(weekStart, schedule)

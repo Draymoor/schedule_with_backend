@@ -2,8 +2,9 @@ import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { z } from 'zod'
 
-import { SessionError, useSessionStore } from '../stores/session.ts'
+import { useSessionStore } from '../stores/session.ts'
 import { useConnectionStore } from '../stores/connection.ts'
+import { ApiError } from '../api.ts'
 
 import type { LoginCredentials } from '../types/session.ts'
 
@@ -24,7 +25,7 @@ export function useLoginForm () {
 
   const fieldErrors = ref<Partial<Record<keyof LoginCredentials, string>>>({})
   const credentialsInvalid = computed(() =>
-    loginError.value instanceof SessionError && loginError.value.status === 401
+    loginError.value instanceof ApiError && loginError.value.status === 401
   )
   const error = computed(() => {
     if (credentialsInvalid.value) return 'Неверный логин или пароль'
