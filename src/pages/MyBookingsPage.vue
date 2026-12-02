@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { storeToRefs } from 'pinia'
 
 import BookingListCard from '../components/BookingListCard.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -16,11 +17,11 @@ import { useSessionStore } from '../stores/session.ts'
 const route = useRoute()
 const router = useRouter()
 
-// почему без storeToRefs
-const userId = useSessionStore().user!.id
+const session = useSessionStore()
+const { user } = storeToRefs(session)
 
 const draftStore = useBookingDraftStore()
-const drafts = computed(() => draftStore.list(userId))
+const drafts = computed(() => user.value ? draftStore.list(user.value.id) : [])
 
 const { data, loading, error, refresh } = useBookingList()
 const bookings = computed(() => data.value?.bookings ?? [])
@@ -49,15 +50,14 @@ const summary = computed(() => {
   return parts.join(' · ')
 })
 
-// превратить в один watchEffect - все зависимости будут определены автоматически
-// более удобно смотреть на `if (!fab) return`
-const openNewFromFab = computed(() =>
-  route.query.entry === 'fab' && !!data.value && !loading.value && !error.value && total.value === 0
-)
+const fromFab = computed(() => route.query.entry === 'fab')
 
-watch(openNewFromFab, open => {
-  if (open) router.replace({ name: 'booking-new' })
-}, { immediate: true })
+watchEffect(() => {
+  if (!fromFab.value) return
+  if (!user.value || loading.value || error.value || !data.value || total.value) return
+
+  router.replace({ name: 'booking-new' })
+})
 </script>
 
 <template>
@@ -78,7 +78,7 @@ watch(openNewFromFab, open => {
         @action="refresh()"
       />
       <section
-        v-else-if="!total && !openNewFromFab"
+        v-else-if="data && !total && !fromFab"
         class="my-bookings__empty"
       >
         <div class="my-bookings__empty-icon">

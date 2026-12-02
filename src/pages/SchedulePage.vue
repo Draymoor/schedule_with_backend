@@ -196,13 +196,14 @@ function openEvent (event: ScheduleEvent) {
       </div>
     </div>
 
-    <!-- Здесь будут и друиге FAB - не лучше ли вынести общий offline + проверку существования пользователя на уровень нового родительского <template> -->
-    <UiFab
-      v-if="user?.role === 'user' && !scheduleLoading && !offline"
-      class="schedule-fab"
-      label="Мои заявки"
-      @click="router.push({ name: 'my-bookings', query: { entry: 'fab' } })"
-    />
+    <template v-if="user && !offline">
+      <UiFab
+        v-if="user.role === 'user' && !scheduleLoading"
+        class="schedule-fab"
+        label="Мои заявки"
+        @click="router.push({ name: 'my-bookings', query: { entry: 'fab' } })"
+      />
+    </template>
 
     <UiBanner
       v-if="offline"
