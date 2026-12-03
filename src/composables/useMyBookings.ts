@@ -11,10 +11,10 @@ function getMyBookings (weekStart: string, signal: AbortSignal) {
   return requestJson<ScheduleBooking[]>(`/me/bookings?${params}`, { signal })
 }
 
-export function useMyBookings (week: Ref<string>, date: Ref<string>) {
+export function useMyBookings (week: Ref<string>, date: Ref<string>, active: Ref<boolean>) {
   const session = useSessionStore()
   const userId = computed(() => session.user?.id ?? null)
-  const enabled = computed(() => userId.value !== null && !session.pending)
+  const enabled = computed(() => active.value && userId.value !== null && !session.pending)
 
   const query = useQuery({
     queryKey: ['bookings', week, userId] as const,

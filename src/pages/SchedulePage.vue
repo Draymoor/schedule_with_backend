@@ -9,6 +9,7 @@ import WeekNavigation from '../components/WeekNavigation.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
 import EventDetails from '../components/EventDetails.vue'
 import OrganizerScheduleMenu from '../components/OrganizerScheduleMenu.vue'
+import BookingReview from '../components/BookingReview.vue'
 import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner, UiFab } from '../components/index.ts'
 
 import { useSchedule } from '../composables/useSchedule.ts'
@@ -31,6 +32,9 @@ const {
   error: sessionError,
   logoutError,
 } = storeToRefs(session)
+
+const reviewing = computed(() => route.query.mode === 'review' && user.value?.role === 'organizer' && !sessionPending.value)
+const includeMyBookings = computed(() => !reviewing.value)
 
 const selectedDate = computed({
   get () {
@@ -60,7 +64,7 @@ const {
   bookingsLoading,
   bookingsError,
   refreshBookings,
-} = useSchedule(selectedDate)
+} = useSchedule(selectedDate, includeMyBookings)
 
 const offlineText = computed(() => savedAt.value
   ? `Офлайн · Сохранено ${DateTime.fromMillis(savedAt.value, { zone: 'Europe/Moscow' }).toFormat('dd.MM, HH:mm')}`
@@ -103,6 +107,14 @@ function openEvent (event: ScheduleEvent) {
   detailsOpen.value = true
 }
 
+function openReview () {
+  router.push({ name: 'schedule', query: { ...route.query, date: selectedDate.value, mode: 'review' } })
+}
+
+function exitReview () {
+  router.replace({ name: 'schedule', query: { ...route.query, date: selectedDate.value, mode: undefined } })
+}
+
 </script>
 
 <template>
@@ -122,94 +134,108 @@ function openEvent (event: ScheduleEvent) {
       action-label="Повторить выход"
       @action="logout()"
     />
-    <WeekNavigation v-model="selectedDate" />
-    <UiBanner
-      v-if="bookingsError"
-      state="error"
-      text="Не удалось загрузить личные бронирования"
-      action-label="Повторить"
-      @action="refreshBookings()"
+    <BookingReview
+      v-if="reviewing"
+      v-model:date="selectedDate"
+      :schedule="schedule"
+      :loading="scheduleLoading"
+      :failed="!!scheduleError"
+      @select="openEvent"
+      @retry-schedule="refreshSchedule()"
+      @exit="exitReview"
     />
-    <div class="schedule-toolbar">
-      <span>Аудитории</span>
-      <span class="schedule-toolbar__note">Пример расписания</span>
-      <UiFilterChip
-        label="Фильтры"
-        :count="filterCount"
-        :selected="filterCount > 0"
-        :removable="filterCount > 0"
-        @click="filtersOpen = true"
-        @remove="resetFilters"
-      />
-    </div>
-    <div class="schedule-body">
-      <ScheduleGrid
-        v-if="schedule || gridLoading"
-        :rooms="visibleRooms"
-        :items="visibleItems"
-        :loading="gridLoading"
-        @select="openEvent"
-        @edit-booking="router.push({ name: 'booking-edit', params: { id: $event } })"
-      />
-      <div
-        v-if="sessionError || scheduleError || cacheMiss || scheduleEmpty"
-        class="schedule-empty"
-      >
-        <UiEmptyState
-          v-if="sessionError"
-          title="Не удалось проверить сессию"
-          description="Попробуйте подключиться ещё раз."
-          icon="alert-triangle"
-          action-label="Повторить"
-          @action="refreshSession()"
-        />
-        <UiEmptyState
-          v-else-if="scheduleError"
-          title="Не удалось загрузить расписание"
-          description="Проверьте подключение и попробуйте ещё раз."
-          icon="alert-triangle"
-          action-label="Повторить"
-          @action="refreshSchedule()"
-        />
-        <UiEmptyState
-          v-else-if="cacheMiss"
-          title="Нет сохранённого расписания"
-          description="Этот день ещё не загружали. Выберите сохранённый день или подключитесь к сети."
-          icon="calendar"
-        />
-        <template v-else>
-          <UiEmptyState
-            v-if="filterCount"
-            title="Мероприятия не найдены"
-            description="Попробуйте изменить условия поиска."
-            icon="funnel"
-            action-label="Сбросить фильтры"
-            @action="resetFilters"
-          />
-          <UiEmptyState
-            v-else
-            title="На этот день мероприятий нет"
-            description="Выберите другой день или вернитесь к сегодняшнему расписанию."
-            icon="calendar"
-            action-label="Сегодня"
-            @action="selectedDate = today()"
-          />
-        </template>
-      </div>
-    </div>
 
-    <template v-if="user && !offline">
-      <UiFab
-        v-if="user.role === 'user' && !scheduleLoading"
-        class="schedule-fab"
-        label="Мои заявки"
-        @click="router.push({ name: 'my-bookings', query: { entry: 'fab' } })"
+    <template v-else>
+      <WeekNavigation v-model="selectedDate" />
+      <UiBanner
+        v-if="bookingsError"
+        state="error"
+        text="Не удалось загрузить личные бронирования"
+        action-label="Повторить"
+        @action="refreshBookings()"
       />
-      <OrganizerScheduleMenu
-        v-else-if="user.role === 'organizer' && !sessionPending"
-        v-show="!scheduleLoading"
-        class="schedule-fab"
-      />
+      <div class="schedule-toolbar">
+        <span>Аудитории</span>
+        <span class="schedule-toolbar__note">Пример расписания</span>
+        <UiFilterChip
+          label="Фильтры"
+          :count="filterCount"
+          :selected="filterCount > 0"
+          :removable="filterCount > 0"
+          @click="filtersOpen = true"
+          @remove="resetFilters"
+        />
+      </div>
+      <div class="schedule-body">
+        <ScheduleGrid
+          v-if="schedule || gridLoading"
+          :rooms="visibleRooms"
+          :items="visibleItems"
+          :loading="gridLoading"
+          @select="openEvent"
+          @edit-booking="router.push({ name: 'booking-edit', params: { id: $event } })"
+        />
+        <div
+          v-if="sessionError || scheduleError || cacheMiss || scheduleEmpty"
+          class="schedule-empty"
+        >
+          <UiEmptyState
+            v-if="sessionError"
+            title="Не удалось проверить сессию"
+            description="Попробуйте подключиться ещё раз."
+            icon="alert-triangle"
+            action-label="Повторить"
+            @action="refreshSession()"
+          />
+          <UiEmptyState
+            v-else-if="scheduleError"
+            title="Не удалось загрузить расписание"
+            description="Проверьте подключение и попробуйте ещё раз."
+            icon="alert-triangle"
+            action-label="Повторить"
+            @action="refreshSchedule()"
+          />
+          <UiEmptyState
+            v-else-if="cacheMiss"
+            title="Нет сохранённого расписания"
+            description="Этот день ещё не загружали. Выберите сохранённый день или подключитесь к сети."
+            icon="calendar"
+          />
+          <template v-else>
+            <UiEmptyState
+              v-if="filterCount"
+              title="Мероприятия не найдены"
+              description="Попробуйте изменить условия поиска."
+              icon="funnel"
+              action-label="Сбросить фильтры"
+              @action="resetFilters"
+            />
+            <UiEmptyState
+              v-else
+              title="На этот день мероприятий нет"
+              description="Выберите другой день или вернитесь к сегодняшнему расписанию."
+              icon="calendar"
+              action-label="Сегодня"
+              @action="selectedDate = today()"
+            />
+          </template>
+        </div>
+      </div>
+
+      <template v-if="user && !offline">
+        <UiFab
+          v-if="user.role === 'user' && !scheduleLoading"
+          class="schedule-fab"
+          label="Мои заявки"
+          @click="router.push({ name: 'my-bookings', query: { entry: 'fab' } })"
+        />
+        <OrganizerScheduleMenu
+          v-else-if="user.role === 'organizer' && !sessionPending"
+          v-show="!scheduleLoading"
+          class="schedule-fab"
+          @review="openReview"
+        />
+      </template>
     </template>
 
     <UiBanner

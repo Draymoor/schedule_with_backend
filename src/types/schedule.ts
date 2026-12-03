@@ -62,7 +62,11 @@ interface ScheduleGridEvent extends ScheduleEvent {
   isMine: boolean
 }
 
-export type ScheduleGridItem = (ScheduleGridEvent | ActiveScheduleBooking) & {
+interface ScheduleGridRequest extends OrganizerBooking {
+  hasConflict: boolean
+}
+
+export type ScheduleGridItem = (ScheduleGridEvent | ActiveScheduleBooking | ScheduleGridRequest) & {
   startMinutes: number
   endMinutes: number
 }

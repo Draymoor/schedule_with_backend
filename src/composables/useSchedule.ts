@@ -8,25 +8,17 @@ import { useSessionStore } from '../stores/session.ts'
 import { useConnectionStore } from '../stores/connection.ts'
 
 import { requestJson } from '../api.ts'
-import { timeMinutes, weekStart } from '../lib/calendar.ts'
+import { weekStart, withTimeMinutes } from '../lib/calendar.ts'
 import { readCachedSchedule, saveCachedWeek } from '../lib/schedule-cache.ts'
 
-import type { ActiveScheduleBooking, ScheduleBooking, ScheduleEvent, ScheduleResponse } from '../types/schedule.ts'
+import type { ActiveScheduleBooking, ScheduleResponse } from '../types/schedule.ts'
 
 function getSchedule (weekStart: string, signal: AbortSignal, onNetworkError: () => void) {
   const params = new URLSearchParams({ weekStart })
   return requestJson<ScheduleResponse>(`/schedule?${params}`, { signal, onNetworkError })
 }
 
-function withTimeMinutes<T extends ScheduleEvent | ScheduleBooking> (item: T) {
-  return {
-    ...item,
-    startMinutes: timeMinutes(item.startTime),
-    endMinutes: timeMinutes(item.endTime),
-  }
-}
-
-export function useSchedule (date: Ref<string>) {
+export function useSchedule (date: Ref<string>, includeMyBookings: Ref<boolean>) {
   const selectedWeekStart = computed(() => weekStart(date.value))
 
   const { sessionChecked, user } = storeToRefs(useSessionStore())
@@ -35,7 +27,7 @@ export function useSchedule (date: Ref<string>) {
     loading: bookingsLoading,
     error: bookingsError,
     refresh: refreshBookings,
-  } = useMyBookings(selectedWeekStart, date)
+  } = useMyBookings(selectedWeekStart, date, includeMyBookings)
 
   const connection = useConnectionStore()
   const { offline } = storeToRefs(connection)

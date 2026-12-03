@@ -14,7 +14,7 @@ import {
 
 const date = defineModel<string>({ required: true })
 withDefaults(
-  defineProps<{ currentDay?: string }>(),
+  defineProps<{ currentDay?: string; counts?: Record<string, number> }>(),
   { currentDay: today }
 )
 const days = computed(() => weekDays(date.value))
@@ -58,6 +58,10 @@ const days = computed(() => weekDays(date.value))
       >
         <span class="weekday">{{ localDate(day).toFormat('ccc') }}</span>
         <span class="day-number">{{ localDate(day).day }}</span>
+        <span
+          v-if="counts?.[day]"
+          class="day-count"
+        >{{ counts[day] }}</span>
       </button>
     </div>
   </nav>
@@ -88,6 +92,7 @@ const days = computed(() => weekDays(date.value))
   padding: 2px 14px;
 }
 .day-chip {
+  position: relative;
   height: 54px;
   min-height: 0;
   display: flex;
@@ -107,6 +112,24 @@ const days = computed(() => weekDays(date.value))
 }
 .day-number {
   font: var(--typography-heading-card);
+}
+.day-count {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding-inline: var(--space-4-spacing);
+  border-radius: var(--radius-full);
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  font: var(--typography-time);
+}
+.selected .day-count {
+  background: var(--color-surface);
+  color: var(--color-accent);
 }
 .day-chip.today {
   border-color: var(--color-accent);

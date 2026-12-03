@@ -6,6 +6,8 @@ import UiFab from './UiFab.vue'
 
 import { useOrganizerBookingCount } from '../composables/useOrganizerBookingCount.ts'
 
+defineEmits<{ review: [] }>()
+
 const { count, failed, refresh } = useOrganizerBookingCount()
 
 const open = ref(false)
@@ -25,6 +27,7 @@ const open = ref(false)
       :count="count"
       :failed="failed"
       @retry="refresh()"
+      @review="$emit('review')"
     />
   </div>
 </template>

@@ -36,6 +36,14 @@ export function timeMinutes (value: string): number {
   return time.hour * 60 + time.minute
 }
 
+export function withTimeMinutes<T extends { startTime: string, endTime: string }> (item: T) {
+  return {
+    ...item,
+    startMinutes: timeMinutes(item.startTime),
+    endMinutes: timeMinutes(item.endTime),
+  }
+}
+
 export function timeLabel (minutes: number) {
   if (minutes === 1440) return '24:00'
 

@@ -5,7 +5,7 @@ import UiSheet from './UiSheet.vue'
 
 const open = defineModel<boolean>('open', { default: false })
 defineProps<{ count?: number, failed: boolean }>()
-defineEmits<{ retry: [] }>()
+defineEmits<{ retry: [], review: [] }>()
 </script>
 
 <template>
@@ -30,7 +30,7 @@ defineEmits<{ retry: [] }>()
     <button
       type="button"
       class="mode-option"
-      disabled
+      @click="$emit('review')"
     >
       <span class="mode-option__text">
         <span>Разбор заявок<template v-if="count !== undefined"> · {{ count }}</template></span>
