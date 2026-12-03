@@ -10,17 +10,55 @@ import type { BookingBatchResult, OrganizerBooking } from '../src/types/schedule
 const route = '/api/organizer/bookings'
 const monday = shiftDate(weekStart(demoDate), 14)
 const weekUrl = `${route}?weekStart=${monday}`
+const countUrl = `${route}/count`
 
-test('only an organizer can read weekly requests', async t => {
+test('only an organizer can read weekly requests and the pending count', async t => {
   const server = startServer(t)
-  const guest = await server.inject(weekUrl)
-  assert.equal(guest.statusCode, 401)
+  for (const url of [weekUrl, countUrl]) {
+    const guest = await server.inject(url)
+    assert.equal(guest.statusCode, 401, url)
 
-  for (const name of ['anna', 'admin']) {
-    const cookies = await login(server, name)
-    const response = await server.inject({ url: weekUrl, cookies })
-    assert.equal(response.statusCode, 403, name)
+    for (const name of ['anna', 'admin']) {
+      const cookies = await login(server, name)
+      const response = await server.inject({ url, cookies })
+      assert.equal(response.statusCode, 403, `${name} ${url}`)
+    }
   }
+})
+
+test('the count includes pending requests from all owners and weeks', async t => {
+  for (const user of users) {
+    const originalBookings = user.bookings
+    t.after(() => { user.bookings = originalBookings })
+    user.bookings = (['confirmed', 'rejected', 'cancelled'] as const).map(status => ({
+      ...originalBookings[0]!, id: `${user.id}-${status}`, status,
+    }))
+  }
+
+  const server = startServer(t)
+  const anna = await login(server, 'anna')
+  const ivan = await login(server, 'ivan')
+  const empty = await server.inject({ url: countUrl, cookies: ivan })
+  assert.equal(empty.statusCode, 200)
+  assert.deepEqual(empty.json(), { count: 0 })
+
+  for (const [cookies, date] of [[anna, shiftDate(demoDate, -7)], [ivan, shiftDate(demoDate, 7)]] as const) {
+    const created = await server.inject({
+      method: 'POST',
+      url: '/api/me/bookings',
+      cookies,
+      payload: {
+        requestId: date,
+        title: 'Семинар',
+        slots: [{ date, roomId: 'a101', startTime: '10:00', endTime: '11:00' }],
+      },
+    })
+    assert.equal(created.statusCode, 201)
+  }
+
+  const count = await server.inject({ url: countUrl, cookies: ivan })
+  assert.equal(count.statusCode, 200)
+  assert.deepEqual(count.json(), { count: 2 })
 })
 
 test('a week requires a real Monday and can contain no requests', async t => {

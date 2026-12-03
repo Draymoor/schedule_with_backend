@@ -68,6 +68,12 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     return users.find(user => user.id === userId)
   }
 
+  async function requireOrganizer (request: FastifyRequest, reply: FastifyReply) {
+    const user = currentUser(request)
+    if (!user) return reply.code(401).send({ message: 'Для просмотра входящих заявок нужно войти' })
+    if (user.role !== 'organizer') return reply.code(403).send({ message: 'Входящие заявки доступны только организатору' })
+  }
+
   function findOwnBooking (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     const user = currentUser(request)
     if (!user) {
@@ -129,11 +135,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     Reply: { 200: OrganizerBooking[] } & Record<400 | 401 | 403, { message: string }>
   }>('/api/organizer/bookings', {
     ...weekQueryRoute(['weekStart']),
-    async onRequest (request, reply) {
-      const user = currentUser(request)
-      if (!user) return reply.code(401).send({ message: 'Для просмотра входящих заявок нужно войти' })
-      if (user.role !== 'organizer') return reply.code(403).send({ message: 'Входящие заявки доступны только организатору' })
-    },
+    onRequest: requireOrganizer,
   }, async request => {
     const incoming: OrganizerBooking[] = []
     for (const applicant of users) {
@@ -146,6 +148,17 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     }
 
     return incoming
+  })
+
+  server.get<{
+    Reply: { 200: { count: number } } & Record<401 | 403, { message: string }>
+  }>('/api/organizer/bookings/count', { onRequest: requireOrganizer }, async () => {
+    let count = 0
+    for (const { bookings } of users) {
+      count += bookings.filter(booking => booking.status === 'pending').length
+    }
+
+    return { count }
   })
 
   server.get<{
