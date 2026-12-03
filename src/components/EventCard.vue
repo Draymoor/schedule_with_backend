@@ -52,11 +52,13 @@ function selectItem () {
 </script>
 
 <template>
-  <div
+  <button
     v-if="request"
+    type="button"
     class="event-card event-card--request"
     :class="{ 'event-card--conflict': request.hasConflict }"
     :title="title"
+    @click="selectItem"
   >
     <span class="event-card__request-header">
       <span class="event-card__time">{{ request.startTime }}–{{ request.endTime }}</span>
@@ -68,7 +70,7 @@ function selectItem () {
     </span>
     <span class="event-card__responsible">{{ request.applicantName }}</span>
     <span class="event-card__title">{{ request.title }}</span>
-  </div>
+  </button>
 
   <button
     v-else

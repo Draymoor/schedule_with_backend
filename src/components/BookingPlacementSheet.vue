@@ -1,0 +1,142 @@
+<script setup lang="ts">
+import { computed, ref, useId } from 'vue'
+
+import BookingFields from './BookingFields.vue'
+import UiBanner from './UiBanner.vue'
+import UiButton from './UiButton.vue'
+import UiSheet from './UiSheet.vue'
+
+import { bookingEditSchema } from '../lib/booking-form.ts'
+
+import type { BookingSlot, OrganizerBooking, ScheduleEvent, ScheduleRoom } from '../types/schedule.ts'
+
+const open = defineModel<boolean>('open', { default: false })
+const props = defineProps<{
+  booking: OrganizerBooking
+  rooms: ScheduleRoom[]
+  conflicts: ScheduleEvent[]
+  saving: boolean
+  error?: string
+}>()
+const emit = defineEmits<{ save: [placement: BookingSlot] }>()
+
+const formId = useId()
+const { title, date, roomId, startTime, endTime } = props.booking
+const form = ref({ title, date, roomId, startTime, endTime })
+const validation = computed(() => bookingEditSchema.safeParse(form.value))
+
+function save () {
+  const result = validation.value
+  if (props.saving || !result.success) return
+
+  const { date, roomId, startTime, endTime } = result.data
+  emit('save', { date, roomId, startTime, endTime })
+}
+</script>
+
+<template>
+  <UiSheet
+    v-model:open="open"
+    :title="booking.title"
+    :dismissible="!saving"
+  >
+    <dl class="placement-applicant">
+      <dt>Заявитель</dt>
+      <dd>{{ booking.applicantName }}</dd>
+    </dl>
+
+    <section
+      v-if="conflicts.length"
+      class="placement-conflict"
+    >
+      <h3>Пересечения в исходном интервале</h3>
+      <ul>
+        <li
+          v-for="event in conflicts"
+          :key="event.id"
+        >
+          «{{ event.title }}» · {{ event.startTime }}–{{ event.endTime }}
+        </li>
+      </ul>
+    </section>
+
+    <form
+      :id="formId"
+      class="placement-form"
+      novalidate
+      @submit.prevent="save"
+    >
+      <BookingFields
+        v-model="form"
+        hide-title
+        :rooms="rooms"
+        :disabled="saving"
+        :validation="validation"
+      />
+    </form>
+
+    <UiBanner
+      v-if="error"
+      state="error"
+      :text="error"
+    />
+
+    <template #actions>
+      <UiButton
+        variant="secondary"
+        :disabled="saving"
+        @click="open = false"
+      >
+        Отмена
+      </UiButton>
+      <UiButton
+        type="submit"
+        :form="formId"
+        :disabled="!validation.success"
+        :loading="saving"
+      >
+        Сохранить
+      </UiButton>
+    </template>
+  </UiSheet>
+</template>
+
+<style scoped>
+.placement-applicant {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-12-spacing);
+  margin: 0;
+}
+.placement-applicant dt,
+.placement-form {
+  color: var(--color-text-secondary);
+  font: var(--typography-body-small);
+}
+.placement-applicant dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.placement-conflict {
+  padding: var(--space-12-spacing);
+  border-radius: var(--radius-12);
+  background: var(--color-collision-bg);
+  overflow-wrap: anywhere;
+}
+.placement-conflict h3 {
+  color: var(--color-status-pending);
+  font: var(--typography-body-small);
+}
+.placement-conflict ul {
+  display: grid;
+  gap: var(--space-2-spacing);
+  padding: 0;
+  margin: var(--space-2-spacing) 0 0;
+  list-style: none;
+  color: var(--color-text-secondary);
+  font: var(--typography-body-small);
+}
+</style>

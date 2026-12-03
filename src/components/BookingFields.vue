@@ -16,6 +16,7 @@ const props = withDefaults(defineProps<{
   disabled: boolean
   validation: ReturnType<typeof bookingEditSchema.safeParse>
   showErrors?: boolean
+  hideTitle?: boolean
 }>(), { showErrors: true })
 
 const roomOptions = computed(() => props.rooms.map(room => ({
@@ -49,6 +50,7 @@ function updateField (field: keyof BookingEditInput, value: string) {
 <template>
   <div class="booking-fields">
     <UiField
+      v-if="!hideTitle"
       :model-value="model.title"
       label="Мероприятие"
       placeholder="Например, семинар по нейробиологии"

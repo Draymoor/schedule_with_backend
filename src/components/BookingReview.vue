@@ -2,6 +2,7 @@
 import { computed, shallowRef, watch } from 'vue'
 import { refAutoReset } from '@vueuse/core'
 
+import BookingPlacementSheet from './BookingPlacementSheet.vue'
 import BookingPublicationSheet from './BookingPublicationSheet.vue'
 import BookingReviewBar from './BookingReviewBar.vue'
 import ScheduleGrid from './ScheduleGrid.vue'
@@ -9,12 +10,13 @@ import UiBanner from './UiBanner.vue'
 import WeekNavigation from './WeekNavigation.vue'
 
 import { useOrganizerBookings } from '../composables/useOrganizerBookings.ts'
+import { useBookingPlacement } from '../composables/useBookingPlacement.ts'
 import { useBookingPublication } from '../composables/useBookingPublication.ts'
 import { slotsOverlap } from '../lib/booking-form.ts'
 import { weekStart, withTimeMinutes } from '../lib/calendar.ts'
 import { formatCount } from '../lib/format-count.ts'
 
-import type { OrganizerBooking, ScheduleEvent, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
+import type { BookingSlot, OrganizerBooking, ScheduleEvent, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
 
 const date = defineModel<string>('date', { required: true })
 const props = defineProps<{
@@ -55,11 +57,42 @@ const { publish, pending, error: publishError, stale, reset } = useBookingPublic
 const publication = shallowRef<typeof requests.value>()
 const notice = refAutoReset('', 4000)
 
+const { save, saving, error: placementError, stale: placementStale, reset: resetPlacement } = useBookingPlacement()
+const editing = shallowRef<{ booking: OrganizerBooking, conflicts: ScheduleEvent[] }>()
+
 watch(date, () => {
+  editing.value = undefined
+  resetPlacement()
   publication.value = undefined
   notice.value = ''
   reset()
 })
+
+function openPlacement (id: string) {
+  const booking = bookings.value.find(item => item.id === id)
+  if (!booking) return
+
+  resetPlacement()
+  editing.value = {
+    booking,
+    conflicts: props.schedule?.events.filter(event => slotsOverlap(event, booking)) ?? [],
+  }
+}
+
+async function savePlacement (placement: BookingSlot) {
+  const sheet = editing.value
+  if (!sheet) return
+
+  const saved = await save(sheet.booking, placement)
+  if (editing.value !== sheet) return
+
+  if (saved) {
+    editing.value = undefined
+    date.value = saved.date
+  } else if (placementStale.value) {
+    editing.value = undefined
+  }
+}
 
 function openPublication () {
   if (!publishable.value || pending.value) return
@@ -111,12 +144,18 @@ async function confirmPublication (selected: OrganizerBooking[]) {
     state="stale"
     text="Заявки или расписание изменились. Проверьте выбор перед публикацией."
   />
+  <UiBanner
+    v-if="placementStale && !editing"
+    state="stale"
+    text="Заявка изменилась или больше недоступна для переноса."
+  />
 
   <ScheduleGrid
     :rooms="schedule?.rooms ?? []"
     :items="items"
     :loading="loading"
     @select="$emit('select', $event)"
+    @edit-booking="openPlacement"
   />
 
   <BookingReviewBar
@@ -134,6 +173,18 @@ async function confirmPublication (selected: OrganizerBooking[]) {
   >
     {{ notice }}
   </div>
+
+  <BookingPlacementSheet
+    v-if="editing"
+    open
+    :booking="editing.booking"
+    :rooms="schedule?.rooms ?? []"
+    :conflicts="editing.conflicts"
+    :saving="saving"
+    :error="placementError?.message"
+    @save="savePlacement"
+    @update:open="editing = undefined"
+  />
 
   <BookingPublicationSheet
     v-if="publication"
