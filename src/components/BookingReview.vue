@@ -39,18 +39,29 @@ const counts = computed(() => {
 const otherDays = computed(() => Object.keys(counts.value).filter(day => day !== date.value).length)
 const count = computed(() => bookingsLoading.value || error.value ? undefined : counts.value[date.value] ?? 0)
 
-const requests = computed(() => bookings.value
-  .filter(booking => booking.date === date.value)
-  .map(booking => ({
-    ...withTimeMinutes(booking),
-    hasConflict: props.schedule?.events.some(event => slotsOverlap(event, booking)) ?? false,
-  })))
+const requests = computed(() => {
+  const dayBookings = bookings.value.filter(booking => booking.date === date.value)
+  const events = props.schedule?.events ?? []
+
+  return dayBookings.map(booking => {
+    const eventConflicts = events.filter(event => slotsOverlap(booking, event))
+    const bookingConflicts = dayBookings.filter(other => other.id !== booking.id && slotsOverlap(booking, other))
+    const conflicts = [...eventConflicts, ...bookingConflicts]
+
+    return {
+      ...withTimeMinutes(booking),
+      conflicts,
+      hasConflict: conflicts.length > 0,
+      hasEventConflict: eventConflicts.length > 0,
+    }
+  })
+})
 const items = computed(() => [...(props.schedule?.events ?? []), ...requests.value])
 const conflicts = computed(() => requests.value.filter(request => request.hasConflict).length)
 const publishable = computed(() => {
   if (!props.schedule || props.failed || count.value === undefined) return undefined
 
-  return count.value - conflicts.value
+  return requests.value.filter(request => !request.hasEventConflict).length
 })
 
 const { publish, pending, error: publishError, stale, reset } = useBookingPublication()
@@ -58,7 +69,7 @@ const publication = shallowRef<typeof requests.value>()
 const notice = refAutoReset('', 4000)
 
 const { save, saving, error: placementError, stale: placementStale, reset: resetPlacement } = useBookingPlacement()
-const editing = shallowRef<{ booking: OrganizerBooking, conflicts: ScheduleEvent[] }>()
+const editing = shallowRef<(typeof requests.value)[number]>()
 
 watch(date, () => {
   editing.value = undefined
@@ -69,21 +80,18 @@ watch(date, () => {
 })
 
 function openPlacement (id: string) {
-  const booking = bookings.value.find(item => item.id === id)
+  const booking = requests.value.find(item => item.id === id)
   if (!booking) return
 
   resetPlacement()
-  editing.value = {
-    booking,
-    conflicts: props.schedule?.events.filter(event => slotsOverlap(event, booking)) ?? [],
-  }
+  editing.value = booking
 }
 
 async function savePlacement (placement: BookingSlot) {
   const sheet = editing.value
   if (!sheet) return
 
-  const saved = await save(sheet.booking, placement)
+  const saved = await save(sheet, placement)
   if (editing.value !== sheet) return
 
   if (saved) {
@@ -177,7 +185,7 @@ async function confirmPublication (selected: OrganizerBooking[]) {
   <BookingPlacementSheet
     v-if="editing"
     open
-    :booking="editing.booking"
+    :booking="editing"
     :rooms="schedule?.rooms ?? []"
     :conflicts="editing.conflicts"
     :saving="saving"

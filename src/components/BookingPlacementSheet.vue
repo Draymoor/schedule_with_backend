@@ -14,7 +14,7 @@ const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{
   booking: OrganizerBooking
   rooms: ScheduleRoom[]
-  conflicts: ScheduleEvent[]
+  conflicts: (ScheduleEvent | OrganizerBooking)[]
   saving: boolean
   error?: string
 }>()
@@ -52,10 +52,10 @@ function save () {
       <h3>Пересечения в исходном интервале</h3>
       <ul>
         <li
-          v-for="event in conflicts"
-          :key="event.id"
+          v-for="item in conflicts"
+          :key="`${'status' in item ? 'booking' : 'event'}:${item.id}`"
         >
-          «{{ event.title }}» · {{ event.startTime }}–{{ event.endTime }}
+          {{ 'status' in item ? 'Заявка' : 'Мероприятие' }} «{{ item.title }}» · {{ item.startTime }}–{{ item.endTime }}
         </li>
       </ul>
     </section>
