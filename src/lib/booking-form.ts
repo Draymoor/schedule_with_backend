@@ -2,7 +2,14 @@ import { z } from 'zod'
 
 import { timeMinutes } from './calendar.ts'
 
+import type { BookingSlot } from '../types/schedule.ts'
+
 const clockTime = z.iso.time({ precision: -1, error: 'Введите время от 00:00 до 23:59' })
+
+export function slotsOverlap (left: BookingSlot, right: BookingSlot) {
+  return left.date === right.date && left.roomId === right.roomId &&
+    left.startTime < right.endTime && right.startTime < left.endTime
+}
 
 export function intervalDuration (startTime: string, endTime: string) {
   const minutes = timeMinutes(endTime) - timeMinutes(startTime)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { DateTime } from 'luxon'
@@ -9,7 +9,6 @@ import WeekNavigation from '../components/WeekNavigation.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
 import EventDetails from '../components/EventDetails.vue'
 import OrganizerScheduleMenu from '../components/OrganizerScheduleMenu.vue'
-import BookingReview from '../components/BookingReview.vue'
 import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner, UiFab } from '../components/index.ts'
 
 import { useSchedule } from '../composables/useSchedule.ts'
@@ -18,6 +17,8 @@ import { useConnectionStore } from '../stores/connection.ts'
 import { localDate, today } from '../lib/calendar.ts'
 
 import type { ScheduleEvent } from '../types/schedule.ts'
+
+const BookingReview = defineAsyncComponent(() => import('../components/BookingReview.vue'))
 
 const router = useRouter()
 const route = useRoute()

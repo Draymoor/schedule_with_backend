@@ -6,12 +6,13 @@ import UiButton from './UiButton.vue'
 
 import { formatCount } from '../lib/format-count.ts'
 
-const props = defineProps<{ count?: number; otherDays: number; publishable?: number }>()
-const emit = defineEmits<{ exit: [] }>()
+const props = defineProps<{ count?: number; otherDays: number; conflicts: number; publishable?: number }>()
+const emit = defineEmits<{ exit: [], publish: [] }>()
 
 const summary = computed(() => {
   const parts = [props.count === 0 ? 'Заявок на этот день нет' : 'Входящие заявки']
   if (props.count) parts.push(String(props.count))
+  if (props.conflicts) parts.push(`${props.conflicts} с пересечением`)
   if (props.otherDays > 0) parts.push(`ещё ${formatCount(props.otherDays, 'день', 'дня', 'дней')}`)
   return parts.join(' · ')
 })
@@ -28,7 +29,10 @@ const summary = computed(() => {
       >
         Выйти
       </UiButton>
-      <UiButton disabled>
+      <UiButton
+        :disabled="!publishable"
+        @click="emit('publish')"
+      >
         Опубликовать {{ publishable }}
       </UiButton>
     </UiActionBar>

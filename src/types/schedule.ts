@@ -16,6 +16,7 @@ export interface ScheduleEvent {
 
 export interface ScheduleBooking {
   id: string
+  eventId?: string
   date: string
   roomId: string
   title: string
@@ -36,6 +37,15 @@ export interface OrganizerBooking extends ScheduleBooking {
 export type BookingEditInput = Pick<ScheduleBooking, 'title' | 'roomId' | 'date' | 'startTime' | 'endTime'>
 
 export type BookingSlot = Omit<BookingEditInput, 'title'>
+
+export interface BookingPublicationInput {
+  requestId: string
+  items: (BookingEditInput & { id: string })[]
+}
+
+export interface BookingPublicationResult {
+  publishedCount: number
+}
 
 export interface BookingBatchInput {
   requestId: string

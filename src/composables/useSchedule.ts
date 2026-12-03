@@ -81,7 +81,8 @@ export function useSchedule (date: Ref<string>, includeMyBookings: Ref<boolean>)
     if (!day) return day
 
     const activeBookings = bookings.value.filter((booking): booking is ActiveScheduleBooking =>
-      booking.status === 'pending' || booking.status === 'confirmed'
+      booking.status === 'pending' ||
+      (booking.status === 'confirmed' && !day.events.some(event => event.id === booking.eventId))
     )
     return { ...day, bookings: activeBookings.map(withTimeMinutes) }
   })

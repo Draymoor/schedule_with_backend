@@ -2,14 +2,16 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import Fastify, { type FastifyReply, type FastifyRequest, type FastifyServerOptions } from 'fastify'
 import cookie from '@fastify/cookie'
+import { z } from 'zod'
 
-import { events, rooms, users as demoUsers, type MockUser } from './data.ts'
-import { bookingEditSchema } from '../src/lib/booking-form.ts'
+import { events as demoEvents, rooms, users as demoUsers, type MockUser } from './data.ts'
+import { bookingEditSchema, slotsOverlap } from '../src/lib/booking-form.ts'
 import { localDate, weekStart } from '../src/lib/calendar.ts'
 
 import type {
   BookingBatchInput, BookingBatchResult, BookingEditInput, BookingEditResponse,
-  MyBookingsResponse, OrganizerBooking, ScheduleBooking, ScheduleResponse,
+  BookingPublicationInput, BookingPublicationResult, MyBookingsResponse, OrganizerBooking,
+  ScheduleBooking, ScheduleEvent, ScheduleResponse,
 } from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
 
@@ -46,6 +48,14 @@ const bookingSchema = bookingEditSchema.refine(data => rooms.some(room => room.i
   path: ['roomId'],
 })
 
+const publicationSchema = z.object({
+  requestId: z.string().trim().min(1, 'Укажите идентификатор запроса'),
+  items: z.array(bookingSchema.safeExtend({
+    id: z.string().trim().min(1, 'Укажите идентификатор заявки'),
+  })).min(1, 'Укажите хотя бы одну заявку'),
+})
+const bookingFields = ['title', 'date', 'roomId', 'startTime', 'endTime'] as const
+
 function sessionResponse (user: MockUser | undefined): SessionResponse {
   return { user: user ? { id: user.id, login: user.login, name: user.name, role: user.role } : null }
 }
@@ -53,9 +63,11 @@ function sessionResponse (user: MockUser | undefined): SessionResponse {
 export function createMockServer (options: FastifyServerOptions = {}) {
   const server = Fastify(options)
   const sessions = new Map<string, string>()
+  const events = structuredClone(demoEvents)
   const users = structuredClone(demoUsers).map(user => ({
     ...user,
     submissions: new Map<string, { input: BookingBatchInput; result: BookingBatchResult }>(),
+    publications: new Map<string, BookingPublicationInput>(),
   }))
 
   server.register(cookie)
@@ -161,6 +173,58 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     return { count }
   })
 
+  server.post<{
+    Body: BookingPublicationInput
+    Reply: { 200: BookingPublicationResult } & Record<400 | 401 | 403 | 409, { message: string }>
+  }>('/api/organizer/bookings/publish', { onRequest: requireOrganizer }, async (request, reply) => {
+    const validation = publicationSchema.safeParse(request.body)
+    if (!validation.success) return reply.code(400).send({ message: validation.error.issues[0]!.message })
+
+    const input = validation.data
+    const { requestId, items } = input
+    const organizer = currentUser(request)
+    if (!organizer) return reply.code(401).send({ message: 'Для публикации заявок нужно войти' })
+    const previous = organizer.publications.get(requestId)
+    if (previous) {
+      if (isDeepStrictEqual(previous, input)) return { publishedCount: previous.items.length }
+      return reply.code(409).send({ message: 'Этот идентификатор уже использован для другой публикации' })
+    }
+
+    const requested = new Map(items.map(item => [item.id, item]))
+    if (requested.size !== items.length) return reply.code(400).send({ message: 'Заявка указана несколько раз' })
+    if (items.some(item => item.date !== items[0]!.date)) {
+      return reply.code(400).send({ message: 'Выберите заявки на один день' })
+    }
+
+    const selected: { booking: ScheduleBooking; event: ScheduleEvent }[] = []
+    for (const owner of users) {
+      for (const booking of owner.bookings) {
+        const item = requested.get(booking.id)
+        if (!item) continue
+        if (booking.status !== 'pending' || bookingFields.some(key => booking[key] !== item[key])) {
+          return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
+        }
+
+        const conflict = events.some(event => slotsOverlap(event, booking)) ||
+          selected.some(({ event }) => slotsOverlap(event, booking))
+        if (conflict) return reply.code(409).send({ message: 'Время публикации пересекается с другим мероприятием' })
+
+        const { title, date, roomId, startTime, endTime } = booking
+        const event = { id: randomUUID(), title, date, roomId, startTime, endTime, ownerId: owner.id, responsible: owner.name }
+        selected.push({ booking, event })
+      }
+    }
+    if (selected.length !== items.length) return reply.code(409).send({ message: 'Заявка больше не доступна для публикации' })
+
+    for (const { booking, event } of selected) {
+      events.push(event)
+      booking.status = 'confirmed'
+      booking.eventId = event.id
+    }
+    organizer.publications.set(requestId, input)
+    return { publishedCount: selected.length }
+  })
+
   server.get<{
     Querystring: Partial<WeekQuery>
     Reply: { 200: ScheduleBooking[] | MyBookingsResponse; 401: { message: string } }
@@ -202,10 +266,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
 
       const booking: ScheduleBooking = { ...result.data, id: randomUUID(), status: 'pending' }
       bookings.push(booking)
-      const overlapping = events.filter(event =>
-        event.roomId === booking.roomId && event.date === booking.date &&
-        event.startTime < booking.endTime && booking.startTime < event.endTime
-      )
+      const overlapping = events.filter(event => slotsOverlap(event, booking))
       if (overlapping.length) conflicts.push({ bookingId: booking.id, events: overlapping })
     }
 

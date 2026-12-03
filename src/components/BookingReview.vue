@@ -1,15 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, shallowRef, watch } from 'vue'
+import { refAutoReset } from '@vueuse/core'
 
+import BookingPublicationSheet from './BookingPublicationSheet.vue'
 import BookingReviewBar from './BookingReviewBar.vue'
 import ScheduleGrid from './ScheduleGrid.vue'
 import UiBanner from './UiBanner.vue'
 import WeekNavigation from './WeekNavigation.vue'
 
 import { useOrganizerBookings } from '../composables/useOrganizerBookings.ts'
+import { useBookingPublication } from '../composables/useBookingPublication.ts'
+import { slotsOverlap } from '../lib/booking-form.ts'
 import { weekStart, withTimeMinutes } from '../lib/calendar.ts'
+import { formatCount } from '../lib/format-count.ts'
 
-import type { ScheduleEvent, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
+import type { OrganizerBooking, ScheduleEvent, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
 
 const date = defineModel<string>('date', { required: true })
 const props = defineProps<{
@@ -36,16 +41,46 @@ const requests = computed(() => bookings.value
   .filter(booking => booking.date === date.value)
   .map(booking => ({
     ...withTimeMinutes(booking),
-    hasConflict: props.schedule?.events.some(event =>
-      event.roomId === booking.roomId && event.startTime < booking.endTime && booking.startTime < event.endTime
-    ) ?? false,
+    hasConflict: props.schedule?.events.some(event => slotsOverlap(event, booking)) ?? false,
   })))
 const items = computed(() => [...(props.schedule?.events ?? []), ...requests.value])
+const conflicts = computed(() => requests.value.filter(request => request.hasConflict).length)
 const publishable = computed(() => {
   if (!props.schedule || props.failed || count.value === undefined) return undefined
 
-  return requests.value.filter(request => !request.hasConflict).length
+  return count.value - conflicts.value
 })
+
+const { publish, pending, error: publishError, stale, reset } = useBookingPublication()
+const publication = shallowRef<typeof requests.value>()
+const notice = refAutoReset('', 4000)
+
+watch(date, () => {
+  publication.value = undefined
+  notice.value = ''
+  reset()
+})
+
+function openPublication () {
+  if (!publishable.value || pending.value) return
+
+  reset()
+  notice.value = ''
+  publication.value = requests.value
+}
+
+async function confirmPublication (selected: OrganizerBooking[]) {
+  const sheet = publication.value
+  const published = await publish(selected)
+  if (sheet !== publication.value) return
+
+  if (published !== undefined) {
+    publication.value = undefined
+    notice.value = `Опубликовано ${formatCount(published, 'мероприятие', 'мероприятия', 'мероприятий')}`
+  } else if (stale.value) {
+    publication.value = undefined
+  }
+}
 </script>
 
 <template>
@@ -71,6 +106,11 @@ const publishable = computed(() => {
     action-label="Повторить"
     @action="refresh()"
   />
+  <UiBanner
+    v-if="stale && !publication"
+    state="stale"
+    text="Заявки или расписание изменились. Проверьте выбор перед публикацией."
+  />
 
   <ScheduleGrid
     :rooms="schedule?.rooms ?? []"
@@ -82,8 +122,29 @@ const publishable = computed(() => {
   <BookingReviewBar
     :count="count"
     :other-days="otherDays"
+    :conflicts="conflicts"
     :publishable="publishable"
     @exit="$emit('exit')"
+    @publish="openPublication"
+  />
+
+  <div
+    v-if="notice"
+    class="publication-notice"
+  >
+    {{ notice }}
+  </div>
+
+  <BookingPublicationSheet
+    v-if="publication"
+    open
+    :bookings="publication"
+    :rooms="schedule?.rooms ?? []"
+    :pending="pending"
+    :error="publishError?.message ?? ''"
+    :unavailable="publishable === undefined"
+    @confirm="confirmPublication"
+    @update:open="publication = undefined"
   />
 </template>
 
@@ -96,5 +157,21 @@ const publishable = computed(() => {
   padding-inline: var(--space-16-spacing);
   color: var(--color-text-secondary);
   font: var(--typography-label);
+}
+.publication-notice {
+  position: absolute;
+  inset-inline: var(--space-16-spacing);
+  bottom: 112px;
+  z-index: 4;
+  max-width: 560px;
+  margin-inline: auto;
+  padding: var(--space-12-spacing) var(--space-16-spacing);
+  border-radius: var(--radius-12);
+  box-shadow: var(--shadow-sheet);
+  color: var(--color-on-accent);
+  background: var(--color-text-primary);
+  font: var(--typography-button);
+  text-align: center;
+  pointer-events: none;
 }
 </style>
