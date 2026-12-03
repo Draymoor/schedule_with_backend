@@ -9,7 +9,7 @@ import { localDate, weekStart } from '../src/lib/calendar.ts'
 
 import type {
   BookingBatchInput, BookingBatchResult, BookingEditInput, BookingEditResponse,
-  MyBookingsResponse, ScheduleBooking, ScheduleResponse,
+  MyBookingsResponse, OrganizerBooking, ScheduleBooking, ScheduleResponse,
 } from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
 
@@ -123,6 +123,30 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     rooms,
     events: events.filter(event => weekStart(event.date) === request.query.weekStart),
   }))
+
+  server.get<{
+    Querystring: WeekQuery
+    Reply: { 200: OrganizerBooking[] } & Record<400 | 401 | 403, { message: string }>
+  }>('/api/organizer/bookings', {
+    ...weekQueryRoute(['weekStart']),
+    async onRequest (request, reply) {
+      const user = currentUser(request)
+      if (!user) return reply.code(401).send({ message: 'Для просмотра входящих заявок нужно войти' })
+      if (user.role !== 'organizer') return reply.code(403).send({ message: 'Входящие заявки доступны только организатору' })
+    },
+  }, async request => {
+    const incoming: OrganizerBooking[] = []
+    for (const applicant of users) {
+      for (const booking of applicant.bookings) {
+        const { status, date } = booking
+        if (status !== 'pending' || weekStart(date) !== request.query.weekStart) continue
+
+        incoming.push({ ...booking, status, applicantName: applicant.name })
+      }
+    }
+
+    return incoming
+  })
 
   server.get<{
     Querystring: Partial<WeekQuery>

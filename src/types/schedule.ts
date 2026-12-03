@@ -28,6 +28,11 @@ export interface ActiveScheduleBooking extends ScheduleBooking {
   status: 'pending' | 'confirmed'
 }
 
+export interface OrganizerBooking extends ScheduleBooking {
+  status: 'pending'
+  applicantName: string
+}
+
 export type BookingEditInput = Pick<ScheduleBooking, 'title' | 'roomId' | 'date' | 'startTime' | 'endTime'>
 
 export type BookingSlot = Omit<BookingEditInput, 'title'>
