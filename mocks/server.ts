@@ -58,6 +58,10 @@ const publicationSchema = z.object({
 })
 const bookingFields = ['title', 'date', 'roomId', 'startTime', 'endTime'] as const
 
+function bookingChanged (booking: ScheduleBooking, original: BookingEditInput) {
+  return bookingFields.some(key => booking[key] !== original[key])
+}
+
 function sessionResponse (user: MockUser | undefined): SessionResponse {
   return { user: user ? { id: user.id, login: user.login, name: user.name, role: user.role } : null }
 }
@@ -86,6 +90,13 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     const user = currentUser(request)
     if (!user) return reply.code(401).send({ message: 'Для просмотра входящих заявок нужно войти' })
     if (user.role !== 'organizer') return reply.code(403).send({ message: 'Входящие заявки доступны только организатору' })
+  }
+
+  function findBooking (id: string) {
+    for (const applicant of users) {
+      const booking = applicant.bookings.find(item => item.id === id)
+      if (booking) return { booking, applicantName: applicant.name }
+    }
   }
 
   function findOwnBooking (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
@@ -180,26 +191,47 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     Body: BookingPlacementInput
     Reply: { 200: OrganizerBooking } & Record<400 | 401 | 403 | 404 | 409, { message: string }>
   }>('/api/organizer/bookings/:id/placement', { onRequest: requireOrganizer }, async (request, reply) => {
-    for (const applicant of users) {
-      const booking = applicant.bookings.find(item => item.id === request.params.id)
-      if (!booking) continue
-      if (booking.status !== 'pending') {
-        return reply.code(409).send({ message: 'Перенести можно только заявку на согласовании' })
-      }
+    const found = findBooking(request.params.id)
+    if (!found) return reply.code(404).send({ message: 'Заявка не найдена' })
 
-      const input = placementSchema.safeParse(request.body)
-      if (!input.success) return reply.code(400).send({ message: input.error.issues[0]!.message })
-
-      const { original, placement } = input.data
-      if (bookingFields.some(key => booking[key] !== original[key])) {
-        return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
-      }
-
-      Object.assign(booking, placement)
-      return { ...booking, status: 'pending', applicantName: applicant.name }
+    const { booking, applicantName } = found
+    if (booking.status !== 'pending') {
+      return reply.code(409).send({ message: 'Перенести можно только заявку на согласовании' })
     }
 
-    return reply.code(404).send({ message: 'Заявка не найдена' })
+    const input = placementSchema.safeParse(request.body)
+    if (!input.success) return reply.code(400).send({ message: input.error.issues[0]!.message })
+
+    const { original, placement } = input.data
+    if (bookingChanged(booking, original)) {
+      return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
+    }
+
+    Object.assign(booking, placement)
+    return { ...booking, status: 'pending', applicantName }
+  })
+
+  server.post<{
+    Params: { id: string }
+    Body: { original: BookingEditInput }
+    Reply: { 200: ScheduleBooking } & Record<400 | 401 | 403 | 404 | 409, { message: string }>
+  }>('/api/organizer/bookings/:id/reject', { onRequest: requireOrganizer }, async (request, reply) => {
+    const found = findBooking(request.params.id)
+    if (!found) return reply.code(404).send({ message: 'Заявка не найдена' })
+
+    const { booking } = found
+    if (booking.status !== 'pending') {
+      return reply.code(409).send({ message: 'Отклонить можно только заявку на согласовании' })
+    }
+
+    const original = bookingSchema.safeParse(request.body?.original)
+    if (!original.success) return reply.code(400).send({ message: original.error.issues[0]!.message })
+    if (bookingChanged(booking, original.data)) {
+      return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
+    }
+
+    booking.status = 'rejected'
+    return booking
   })
 
   server.post<{
@@ -230,7 +262,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       for (const booking of owner.bookings) {
         const item = requested.get(booking.id)
         if (!item) continue
-        if (booking.status !== 'pending' || bookingFields.some(key => booking[key] !== item[key])) {
+        if (booking.status !== 'pending' || bookingChanged(booking, item)) {
           return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
         }
 
