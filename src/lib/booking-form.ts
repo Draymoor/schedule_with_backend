@@ -18,13 +18,15 @@ export function intervalDuration (startTime: string, endTime: string) {
   return [hours && `${hours} ч`, remainder && `${remainder} мин`].filter(Boolean).join(' ')
 }
 
-export const bookingEditSchema = z.object({
+const bookingFields = z.object({
   title: z.string().trim().min(1, 'Укажите название мероприятия'),
   roomId: z.string().min(1, 'Выберите аудиторию'),
   date: z.iso.date('Укажите дату мероприятия'),
   startTime: clockTime,
   endTime: z.union([clockTime, z.literal('24:00')], { error: 'Введите время от 00:00 до 24:00' }),
-}).superRefine(({ startTime, endTime }, context) => {
+})
+
+function validateInterval ({ startTime, endTime }: BookingSlot, context: z.RefinementCtx) {
   const invalidTime = context.issues.some(issue => issue.path?.[0] === 'startTime' || issue.path?.[0] === 'endTime')
   if (invalidTime) return
 
@@ -34,4 +36,7 @@ export const bookingEditSchema = z.object({
   } else if (minutes < 15) {
     context.addIssue({ code: 'custom', message: 'Минимальная длительность — 15 минут' })
   }
-})
+}
+
+export const bookingEditSchema = bookingFields.superRefine(validateInterval)
+export const bookingSlotSchema = bookingFields.omit({ title: true }).superRefine(validateInterval)

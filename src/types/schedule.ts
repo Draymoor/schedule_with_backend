@@ -38,6 +38,11 @@ export type BookingEditInput = Pick<ScheduleBooking, 'title' | 'roomId' | 'date'
 
 export type BookingSlot = Omit<BookingEditInput, 'title'>
 
+export interface BookingPlacementInput {
+  original: BookingEditInput
+  placement: BookingSlot
+}
+
 export interface BookingPublicationInput {
   requestId: string
   items: (BookingEditInput & { id: string })[]

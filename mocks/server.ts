@@ -5,12 +5,12 @@ import cookie from '@fastify/cookie'
 import { z } from 'zod'
 
 import { events as demoEvents, rooms, users as demoUsers, type MockUser } from './data.ts'
-import { bookingEditSchema, slotsOverlap } from '../src/lib/booking-form.ts'
+import { bookingEditSchema, bookingSlotSchema, slotsOverlap } from '../src/lib/booking-form.ts'
 import { localDate, weekStart } from '../src/lib/calendar.ts'
 
 import type {
   BookingBatchInput, BookingBatchResult, BookingEditInput, BookingEditResponse,
-  BookingPublicationInput, BookingPublicationResult, MyBookingsResponse, OrganizerBooking,
+  BookingPlacementInput, BookingPublicationInput, BookingPublicationResult, MyBookingsResponse, OrganizerBooking,
   ScheduleBooking, ScheduleEvent, ScheduleResponse,
 } from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
@@ -43,9 +43,11 @@ function weekQueryRoute (required: string[]) {
   }
 }
 
-const bookingSchema = bookingEditSchema.refine(data => rooms.some(room => room.id === data.roomId), {
-  message: 'Аудитория не найдена',
-  path: ['roomId'],
+const roomId = bookingSlotSchema.shape.roomId.refine(id => rooms.some(room => room.id === id), 'Аудитория не найдена')
+const bookingSchema = bookingEditSchema.safeExtend({ roomId })
+const placementSchema = z.object({
+  original: bookingSchema,
+  placement: bookingSlotSchema.safeExtend({ roomId }),
 })
 
 const publicationSchema = z.object({
@@ -171,6 +173,33 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     }
 
     return { count }
+  })
+
+  server.patch<{
+    Params: { id: string }
+    Body: BookingPlacementInput
+    Reply: { 200: OrganizerBooking } & Record<400 | 401 | 403 | 404 | 409, { message: string }>
+  }>('/api/organizer/bookings/:id/placement', { onRequest: requireOrganizer }, async (request, reply) => {
+    for (const applicant of users) {
+      const booking = applicant.bookings.find(item => item.id === request.params.id)
+      if (!booking) continue
+      if (booking.status !== 'pending') {
+        return reply.code(409).send({ message: 'Перенести можно только заявку на согласовании' })
+      }
+
+      const input = placementSchema.safeParse(request.body)
+      if (!input.success) return reply.code(400).send({ message: input.error.issues[0]!.message })
+
+      const { original, placement } = input.data
+      if (bookingFields.some(key => booking[key] !== original[key])) {
+        return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
+      }
+
+      Object.assign(booking, placement)
+      return { ...booking, status: 'pending', applicantName: applicant.name }
+    }
+
+    return reply.code(404).send({ message: 'Заявка не найдена' })
   })
 
   server.post<{
