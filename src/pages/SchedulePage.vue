@@ -8,6 +8,7 @@ import AppHeader from '../components/AppHeader.vue'
 import WeekNavigation from '../components/WeekNavigation.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
 import EventDetails from '../components/EventDetails.vue'
+import OrganizerScheduleMenu from '../components/OrganizerScheduleMenu.vue'
 import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner, UiFab } from '../components/index.ts'
 
 import { useSchedule } from '../composables/useSchedule.ts'
@@ -203,6 +204,11 @@ function openEvent (event: ScheduleEvent) {
         class="schedule-fab"
         label="Мои заявки"
         @click="router.push({ name: 'my-bookings', query: { entry: 'fab' } })"
+      />
+      <OrganizerScheduleMenu
+        v-else-if="user.role === 'organizer' && !sessionPending"
+        v-show="!scheduleLoading"
+        class="schedule-fab"
       />
     </template>
 
