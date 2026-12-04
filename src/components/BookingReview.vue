@@ -12,6 +12,7 @@ import WeekNavigation from './WeekNavigation.vue'
 import { useOrganizerBookings } from '../composables/useOrganizerBookings.ts'
 import { useBookingPlacement } from '../composables/useBookingPlacement.ts'
 import { useBookingPublication } from '../composables/useBookingPublication.ts'
+import { useBookingRejection } from '../composables/useBookingRejection.ts'
 import { slotsOverlap } from '../lib/booking-form.ts'
 import { weekStart, withTimeMinutes } from '../lib/calendar.ts'
 import { formatCount } from '../lib/format-count.ts'
@@ -69,11 +70,13 @@ const publication = shallowRef<typeof requests.value>()
 const notice = refAutoReset('', 4000)
 
 const { save, saving, error: placementError, stale: placementStale, reset: resetPlacement } = useBookingPlacement()
+const { reject, rejecting, error: rejectionError, stale: rejectionStale, reset: resetRejection } = useBookingRejection()
 const editing = shallowRef<(typeof requests.value)[number]>()
 
 watch(date, () => {
   editing.value = undefined
   resetPlacement()
+  resetRejection()
   publication.value = undefined
   notice.value = ''
   reset()
@@ -84,6 +87,7 @@ function openPlacement (id: string) {
   if (!booking) return
 
   resetPlacement()
+  resetRejection()
   editing.value = booking
 }
 
@@ -98,6 +102,21 @@ async function savePlacement (placement: BookingSlot) {
     editing.value = undefined
     date.value = saved.date
   } else if (placementStale.value) {
+    editing.value = undefined
+  }
+}
+
+async function confirmRejection () {
+  const booking = editing.value
+  if (!booking) return
+
+  const rejected = await reject(booking)
+  if (editing.value !== booking) return
+
+  if (rejected) {
+    editing.value = undefined
+    notice.value = 'Заявка отклонена'
+  } else if (rejectionStale.value) {
     editing.value = undefined
   }
 }
@@ -153,9 +172,9 @@ async function confirmPublication (selected: OrganizerBooking[]) {
     text="Заявки или расписание изменились. Проверьте выбор перед публикацией."
   />
   <UiBanner
-    v-if="placementStale && !editing"
+    v-if="(placementStale || rejectionStale) && !editing"
     state="stale"
-    text="Заявка изменилась или больше недоступна для переноса."
+    text="Заявка изменилась или уже рассмотрена. Проверьте обновлённую сетку."
   />
 
   <ScheduleGrid
@@ -177,7 +196,7 @@ async function confirmPublication (selected: OrganizerBooking[]) {
 
   <div
     v-if="notice"
-    class="publication-notice"
+    class="review-notice"
   >
     {{ notice }}
   </div>
@@ -190,7 +209,11 @@ async function confirmPublication (selected: OrganizerBooking[]) {
     :conflicts="editing.conflicts"
     :saving="saving"
     :error="placementError?.message"
+    :rejecting="rejecting"
+    :rejection-error="rejectionError?.message"
     @save="savePlacement"
+    @start-rejection="resetRejection"
+    @reject="confirmRejection"
     @update:open="editing = undefined"
   />
 
@@ -217,7 +240,7 @@ async function confirmPublication (selected: OrganizerBooking[]) {
   color: var(--color-text-secondary);
   font: var(--typography-label);
 }
-.publication-notice {
+.review-notice {
   position: absolute;
   inset-inline: var(--space-16-spacing);
   bottom: 112px;

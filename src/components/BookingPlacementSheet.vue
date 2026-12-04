@@ -4,9 +4,11 @@ import { computed, ref, useId } from 'vue'
 import BookingFields from './BookingFields.vue'
 import UiBanner from './UiBanner.vue'
 import UiButton from './UiButton.vue'
+import UiModal from './UiModal.vue'
 import UiSheet from './UiSheet.vue'
 
 import { bookingEditSchema } from '../lib/booking-form.ts'
+import { fullDate } from '../lib/calendar.ts'
 
 import type { BookingSlot, OrganizerBooking, ScheduleEvent, ScheduleRoom } from '../types/schedule.ts'
 
@@ -17,13 +19,26 @@ const props = defineProps<{
   conflicts: (ScheduleEvent | OrganizerBooking)[]
   saving: boolean
   error?: string
+  rejecting: boolean
+  rejectionError?: string
 }>()
-const emit = defineEmits<{ save: [placement: BookingSlot] }>()
+const emit = defineEmits<{ save: [placement: BookingSlot], startRejection: [], reject: [] }>()
 
 const formId = useId()
 const { title, date, roomId, startTime, endTime } = props.booking
 const form = ref({ title, date, roomId, startTime, endTime })
 const validation = computed(() => bookingEditSchema.safeParse(form.value))
+
+const confirmingRejection = ref(false)
+const originalInterval = computed(() => {
+  const room = props.rooms.find(room => room.id === roomId)
+  return `${fullDate(date)} · ${startTime}–${endTime} · ${room?.name ?? roomId}`
+})
+
+function openRejection () {
+  emit('startRejection')
+  confirmingRejection.value = true
+}
 
 function save () {
   const result = validation.value
@@ -36,6 +51,7 @@ function save () {
 
 <template>
   <UiSheet
+    v-if="!confirmingRejection"
     v-model:open="open"
     :title="booking.title"
     :dismissible="!saving"
@@ -75,6 +91,14 @@ function save () {
       />
     </form>
 
+    <UiButton
+      variant="danger"
+      :disabled="saving"
+      @click="openRejection"
+    >
+      Отклонить заявку
+    </UiButton>
+
     <UiBanner
       v-if="error"
       state="error"
@@ -99,6 +123,40 @@ function save () {
       </UiButton>
     </template>
   </UiSheet>
+
+  <UiModal
+    v-else
+    v-model:open="confirmingRejection"
+    title="Отклонить заявку?"
+    :description="`«${booking.title}» · ${booking.applicantName}`"
+    :dismissible="!rejecting"
+  >
+    <p class="placement-interval">
+      {{ originalInterval }}
+    </p>
+    <UiBanner
+      v-if="rejectionError"
+      state="error"
+      :text="rejectionError"
+    />
+
+    <template #actions>
+      <UiButton
+        variant="secondary"
+        :disabled="rejecting"
+        @click="confirmingRejection = false"
+      >
+        Отмена
+      </UiButton>
+      <UiButton
+        variant="danger"
+        :loading="rejecting"
+        @click="emit('reject')"
+      >
+        Отклонить
+      </UiButton>
+    </template>
+  </UiModal>
 </template>
 
 <style scoped>
@@ -110,6 +168,7 @@ function save () {
   margin: 0;
 }
 .placement-applicant dt,
+.placement-interval,
 .placement-form {
   color: var(--color-text-secondary);
   font: var(--typography-body-small);
