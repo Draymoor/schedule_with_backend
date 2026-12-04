@@ -30,7 +30,7 @@ export function useEventEditor () {
   async function refreshWeek (week: string) {
     const options = scheduleQueryOptions(week, markOffline)
     await client.cancelQueries({ queryKey: options.queryKey, exact: true })
-    await client.prefetchQuery(options)
+    await client.query(options).catch(() => undefined)
   }
 
   async function refreshEvent ({ original, ownerId }: EventUpdate, date: string) {
