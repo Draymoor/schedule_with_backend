@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/vue-query'
+import { queryOptions, useQuery } from '@tanstack/vue-query'
 import { computed, shallowRef, watch, type Ref } from 'vue'
 import { storeToRefs } from 'pinia'
 
@@ -10,26 +10,12 @@ import { readCachedSchedule, saveCachedWeek } from '../lib/schedule-cache.ts'
 
 import type { ScheduleResponse } from '../types/schedule.ts'
 
-function getSchedule (weekStart: string, signal: AbortSignal, onNetworkError: () => void) {
-  const params = new URLSearchParams({ weekStart })
-  return requestJson<ScheduleResponse>(`/schedule?${params}`, { signal, onNetworkError })
-}
-
-export function useSchedule (date: Ref<string>) {
-  const selectedWeekStart = computed(() => weekStart(date.value))
-  const { sessionChecked, user } = storeToRefs(useSessionStore())
-
-  const connection = useConnectionStore()
-  const { offline } = storeToRefs(connection)
-  const { markOffline } = connection
-
-  const canFetchSchedule = computed(() => sessionChecked.value && !offline.value)
-
-  const weeklyScheduleQuery = useQuery({
-    queryKey: ['schedule', selectedWeekStart] as const,
-    enabled: canFetchSchedule,
-    queryFn: async ({ queryKey: [, weekStart], signal }) => {
-      const schedule = await getSchedule(weekStart, signal, markOffline)
+export function scheduleQueryOptions (weekStart: string, onNetworkError: () => void) {
+  return queryOptions({
+    queryKey: ['schedule', weekStart] as const,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ weekStart })
+      const schedule = await requestJson<ScheduleResponse>(`/schedule?${params}`, { signal, onNetworkError })
       signal.throwIfAborted()
 
       await saveCachedWeek(weekStart, schedule)
@@ -39,6 +25,19 @@ export function useSchedule (date: Ref<string>) {
     networkMode: 'always',
     refetchOnMount: false,
   })
+}
+
+export function useSchedule (date: Ref<string>) {
+  const { sessionChecked, user } = storeToRefs(useSessionStore())
+
+  const connection = useConnectionStore()
+  const { offline } = storeToRefs(connection)
+  const { markOffline } = connection
+
+  const weeklyScheduleQuery = useQuery(() => ({
+    ...scheduleQueryOptions(weekStart(date.value), markOffline),
+    enabled: sessionChecked.value && !offline.value,
+  }))
 
   const cachedDay = shallowRef<Awaited<ReturnType<typeof readCachedSchedule>>>()
   watch([offline, date], async ([disconnected, selectedDate], _, onCleanup) => {

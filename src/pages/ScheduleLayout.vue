@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { DateTime } from 'luxon'
@@ -15,11 +15,9 @@ import { useConnectionStore } from '../stores/connection.ts'
 import { useSessionStore } from '../stores/session.ts'
 import { MOSCOW } from '../lib/calendar.ts'
 
-import type { ScheduleEvent } from '../types/schedule.ts'
-
 const route = useRoute()
 const router = useRouter()
-const { date, schedule, offline, savedAt } = provideScheduleLayout()
+const { date, schedule, offline, savedAt, selectedEvent } = provideScheduleLayout()
 
 const session = useSessionStore()
 const { user, loading, pending, error, logoutError } = storeToRefs(session)
@@ -29,7 +27,7 @@ const offlineText = computed(() => savedAt.value
   : 'Офлайн · Доступны сохранённые дни')
 
 const access = computed(() => {
-  if (route.name !== 'booking-review') return 'allowed'
+  if (!route.meta.organizerOnly) return 'allowed'
   if (offline.value) return 'redirect'
   if (error.value) return 'error'
   if (loading.value || pending.value) return 'loading'
@@ -42,7 +40,6 @@ watch(access, state => {
   }
 }, { immediate: true })
 
-const selectedEvent = shallowRef<ScheduleEvent>()
 const selectedRoom = computed(() => schedule.value?.rooms.find(room => room.id === selectedEvent.value?.roomId))
 
 watch([() => route.name, date], () => { selectedEvent.value = undefined })
@@ -66,10 +63,7 @@ watch([() => route.name, date], () => { selectedEvent.value = undefined })
       @action="session.logout()"
     />
 
-    <RouterView
-      v-if="access === 'allowed'"
-      @select="selectedEvent = $event"
-    />
+    <RouterView v-if="access === 'allowed'" />
     <UiEmptyState
       v-else-if="access === 'error'"
       class="schedule-access-error"

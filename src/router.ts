@@ -16,7 +16,18 @@ export const router = createRouter({
       component: ScheduleLayout,
       children: [
         { path: '', name: 'schedule', component: SchedulePage },
-        { path: 'organizer/review', name: 'booking-review', component: () => import('./pages/BookingReviewPage.vue') },
+        {
+          path: 'organizer/review',
+          name: 'booking-review',
+          meta: { organizerOnly: true },
+          component: () => import('./pages/BookingReviewPage.vue'),
+        },
+        {
+          path: 'organizer/events',
+          name: 'event-management',
+          meta: { organizerOnly: true },
+          component: () => import('./pages/EventManagementPage.vue'),
+        },
       ],
     },
     { path: '/login', name: 'login', component: LoginPage },

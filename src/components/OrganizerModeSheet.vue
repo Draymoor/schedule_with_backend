@@ -5,7 +5,7 @@ import UiSheet from './UiSheet.vue'
 
 const open = defineModel<boolean>('open', { default: false })
 defineProps<{ count?: number, failed: boolean }>()
-defineEmits<{ retry: [], review: [] }>()
+defineEmits<{ retry: [], review: [], manage: [] }>()
 </script>
 
 <template>
@@ -18,11 +18,11 @@ defineEmits<{ retry: [], review: [] }>()
     <button
       type="button"
       class="mode-option"
-      disabled
+      @click="$emit('manage')"
     >
       <span class="mode-option__text">
         <span>Управление мероприятиями</span>
-        <small>Изменить, перенести или отменить мероприятие</small>
+        <small>Изменить или перенести мероприятие</small>
       </span>
       <UiIcon name="chevron-right" />
     </button>

@@ -19,13 +19,11 @@ import { slotsOverlap } from '../lib/booking-form.ts'
 import { weekStart, withTimeMinutes } from '../lib/calendar.ts'
 import { formatCount } from '../lib/format-count.ts'
 
-import type { BookingSlot, OrganizerBooking, ScheduleEvent } from '../types/schedule.ts'
-
-defineEmits<{ select: [event: ScheduleEvent] }>()
+import type { BookingSlot, OrganizerBooking } from '../types/schedule.ts'
 
 const route = useRoute()
 const router = useRouter()
-const { date, schedule, loading, error: scheduleError, refresh: refreshSchedule } = useScheduleLayout()
+const { date, schedule, loading, error: scheduleError, refresh: refreshSchedule, openEvent } = useScheduleLayout()
 
 const week = computed(() => weekStart(date.value))
 const { bookings, loading: bookingsLoading, error, refresh } = useOrganizerBookings(week)
@@ -183,7 +181,7 @@ async function confirmPublication (selected: OrganizerBooking[]) {
     :rooms="schedule?.rooms ?? []"
     :items="items"
     :loading="loading"
-    @select="$emit('select', $event)"
+    @select="openEvent"
     @edit-booking="openPlacement"
   />
 

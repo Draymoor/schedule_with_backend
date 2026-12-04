@@ -13,9 +13,7 @@ import { useMyBookings } from '../composables/useMyBookings.ts'
 import { useSessionStore } from '../stores/session.ts'
 import { today } from '../lib/calendar.ts'
 
-import type { ScheduleEvent, ScheduleGridDraft } from '../types/schedule.ts'
-
-defineEmits<{ select: [event: ScheduleEvent] }>()
+import type { ScheduleGridDraft } from '../types/schedule.ts'
 
 const router = useRouter()
 const route = useRoute()
@@ -34,6 +32,7 @@ const {
   refresh: refreshSchedule,
   search,
   roomId,
+  openEvent,
 } = useScheduleLayout()
 
 const {
@@ -83,8 +82,8 @@ function openDraft ({ draftId, slot }: ScheduleGridDraft) {
   })
 }
 
-function openReview () {
-  router.push({ name: 'booking-review', query: { ...route.query, date: selectedDate.value }, hash: route.hash })
+function openOrganizerPage (name: 'booking-review' | 'event-management') {
+  router.push({ name, query: { ...route.query, date: selectedDate.value }, hash: route.hash })
 }
 </script>
 
@@ -115,7 +114,7 @@ function openReview () {
       :rooms="visibleRooms"
       :items="visibleItems"
       :loading="gridLoading"
-      @select="$emit('select', $event)"
+      @select="openEvent"
       @edit-booking="router.push({ name: 'booking-edit', params: { id: $event } })"
       @edit-draft="openDraft"
     />
@@ -177,7 +176,8 @@ function openReview () {
       v-else-if="user.role === 'organizer' && !sessionPending"
       v-show="!scheduleLoading"
       class="schedule-fab"
-      @review="openReview"
+      @review="openOrganizerPage('booking-review')"
+      @manage="openOrganizerPage('event-management')"
     />
   </template>
 

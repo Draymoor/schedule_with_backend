@@ -8,11 +8,11 @@ import { fullDate } from '../lib/calendar.ts'
 
 import type { ScheduleEvent } from '../types/schedule.ts'
 
+const open = defineModel<boolean>('open', { default: false })
 defineProps<{
   event: ScheduleEvent
   roomName?: string
 }>()
-const open = defineModel<boolean>('open', { default: false })
 </script>
 
 <template>
@@ -40,12 +40,14 @@ const open = defineModel<boolean>('open', { default: false })
       </div>
     </dl>
     <template #actions>
-      <UiButton
-        variant="secondary"
-        @click="open = false"
-      >
-        Закрыть
-      </UiButton>
+      <slot name="actions">
+        <UiButton
+          variant="secondary"
+          @click="open = false"
+        >
+          Закрыть
+        </UiButton>
+      </slot>
     </template>
   </UiSheet>
 </template>
