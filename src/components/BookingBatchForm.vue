@@ -7,6 +7,7 @@ import UiBanner from './UiBanner.vue'
 import UiButton from './UiButton.vue'
 import UiIconButton from './UiIconButton.vue'
 
+import { finishDraftSlot, removeDraftSlot, selectDraftSlot } from '../lib/booking-draft.ts'
 import { bookingEditSchema, intervalDuration } from '../lib/booking-form.ts'
 import { localDate } from '../lib/calendar.ts'
 
@@ -37,7 +38,7 @@ const showErrors = ref(false)
 
 const editingSlot = computed(() => props.draft.editingIndex !== null)
 const hasUncommittedSlot = computed(() => {
-  if (editingSlot.value) return true
+  if (editingSlot.value || props.draft.pendingEdits?.length) return true
 
   const { fields, slots } = props.draft
   if (fields.roomId || fields.startTime || fields.endTime) return true
@@ -54,8 +55,6 @@ const canSubmit = computed(() => {
 
   return slots.every(slot => bookingEditSchema.safeParse({ ...slot, title }).success)
 })
-
-const emptyFields = { date: '', roomId: '', startTime: '', endTime: '' }
 
 function commitSlot () {
   if (locked.value) return
@@ -74,38 +73,27 @@ function commitSlot () {
   }
 
   showErrors.value = false
-  emit('change', { ...props.draft, title, slots, fields: { ...emptyFields }, editingIndex: null })
+  emit('change', finishDraftSlot({ ...props.draft, title, slots }))
 }
 
 function editSlot (index: number) {
-  const slot = props.draft.slots[index]
-  if (locked.value || hasUncommittedSlot.value || !slot) return
+  if (locked.value || hasUncommittedSlot.value) return
 
   showErrors.value = true
-  emit('change', { ...props.draft, fields: { ...slot }, editingIndex: index })
+  emit('change', selectDraftSlot(props.draft, index))
 }
 
 function cancelSlot () {
   if (locked.value) return
   showErrors.value = false
-  emit('change', { ...props.draft, fields: { ...emptyFields }, editingIndex: null })
+  emit('change', finishDraftSlot(props.draft))
 }
 
 function removeSlot (index: number) {
   if (locked.value) return
 
-  const slots = props.draft.slots.filter((_, i) => i !== index)
-
-  let { editingIndex, fields } = props.draft
-  if (index === editingIndex) {
-    editingIndex = null
-    fields = { ...emptyFields }
-    showErrors.value = false
-  } else if (editingIndex !== null && index < editingIndex) {
-    editingIndex--
-  }
-
-  emit('change', { ...props.draft, slots, editingIndex, fields })
+  if (index === props.draft.editingIndex) showErrors.value = false
+  emit('change', removeDraftSlot(props.draft, index))
 }
 
 function submit () {

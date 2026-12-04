@@ -6,5 +6,6 @@ export interface BookingDraft {
   fields: BookingSlot
   slots: BookingSlot[]
   editingIndex: number | null
+  pendingEdits?: { index: number | null, fields: BookingSlot }[]
   requestId?: string
 }

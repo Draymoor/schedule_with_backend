@@ -6,7 +6,7 @@ import UiSkeleton from './UiSkeleton.vue'
 
 import { timeLabel } from '../lib/calendar.ts'
 
-import type { ScheduleEvent, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
+import type { ScheduleEvent, ScheduleGridDraft, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
 
 const props = defineProps<{
   rooms: ScheduleRoom[]
@@ -16,6 +16,7 @@ const props = defineProps<{
 defineEmits<{
   select: [event: ScheduleEvent]
   editBooking: [id: string]
+  editDraft: [draft: ScheduleGridDraft]
 }>()
 
 const startHour = computed(() => {
@@ -153,12 +154,13 @@ function cardStyle (
         >
           <EventCard
             v-for="{ item, lane } in group.cards"
-            :key="`${'status' in item ? 'booking' : 'event'}:${item.id}`"
+            :key="`${'status' in item ? item.status : 'event'}:${item.id}`"
             :item="item"
             :compact="group.laneEnds.length > 1"
             :style="cardStyle(item, lane, group.laneEnds.length)"
             @select="$emit('select', $event)"
             @edit-booking="$emit('editBooking', $event)"
+            @edit-draft="$emit('editDraft', $event)"
           />
         </template>
       </div>

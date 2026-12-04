@@ -81,7 +81,15 @@ interface ScheduleGridRequest extends OrganizerBooking {
   hasConflict: boolean
 }
 
-export type ScheduleGridItem = (ScheduleGridEvent | ActiveScheduleBooking | ScheduleGridRequest) & {
+export interface ScheduleGridDraft extends BookingSlot {
+  id: string
+  draftId: string
+  slot: number | 'fields'
+  title: string
+  status: 'draft'
+}
+
+export type ScheduleGridItem = (ScheduleGridEvent | ActiveScheduleBooking | ScheduleGridRequest | ScheduleGridDraft) & {
   startMinutes: number
   endMinutes: number
 }

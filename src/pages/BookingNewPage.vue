@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import BookingBatchForm from '../components/BookingBatchForm.vue'
@@ -9,6 +10,7 @@ import UiEmptyState from '../components/UiEmptyState.vue'
 
 import { useBookingList } from '../composables/useBookingList.ts'
 import { useBookingSubmission } from '../composables/useBookingSubmission.ts'
+import { selectDraftSlot } from '../lib/booking-draft.ts'
 
 import type { BookingDraft } from '../types/booking-draft.ts'
 
@@ -22,11 +24,29 @@ const {
   draft, saveDraft, saveStatus, submit, sending, error: submitError, result,
 } = useBookingSubmission(props.draftId, route.query.draft === undefined)
 
+const formDraft = computed(() => {
+  const current = draft.value
+  const slot = route.query.slot
+  if (!current || typeof slot !== 'string') return current
+  if (slot === 'fields') return selectDraftSlot(current, null)
+  if (!/^(0|[1-9]\d*)$/.test(slot)) return current
+
+  return selectDraftSlot(current, Number(slot))
+})
+
 function changeDraft (next: BookingDraft) {
   saveDraft(next)
 
-  if (route.query.draft !== next.id) {
+  if (route.query.draft !== next.id || route.query.slot !== undefined) {
     router.replace({ name: 'booking-new', query: { draft: next.id } })
+  }
+}
+
+function goBack () {
+  if (router.options.history.state.fromSchedule && router.options.history.state.back) {
+    router.back()
+  } else {
+    router.replace({ name: 'my-bookings' })
   }
 }
 
@@ -44,10 +64,10 @@ function openSchedule () {
   <main class="booking-new-page">
     <PageHeader
       title="Новая заявка"
-      @back="router.replace({ name: 'my-bookings' })"
+      @back="goBack"
     />
     <UiEmptyState
-      v-if="!draft"
+      v-if="!formDraft"
       title="Черновик не найден"
       description="Выберите черновик в списке своих заявок."
       action-label="Мои заявки"
@@ -67,7 +87,7 @@ function openSchedule () {
         text="Не удалось сохранить черновик на устройстве. Данные доступны в этой вкладке."
       />
       <BookingBatchForm
-        :draft="draft"
+        :draft="formDraft"
         :rooms="data.rooms"
         :saving="sending || !!result"
         :stored="saveStatus === 'saved'"

@@ -3,17 +3,19 @@ import { computed } from 'vue'
 
 import UiIcon from './UiIcon.vue'
 
-import type { ScheduleEvent, ScheduleGridItem } from '../types/schedule.ts'
+import type { ScheduleEvent, ScheduleGridDraft, ScheduleGridItem } from '../types/schedule.ts'
 
 const props = defineProps<{ item: ScheduleGridItem, compact?: boolean }>()
 const emit = defineEmits<{
   select: [event: ScheduleEvent]
   editBooking: [id: string]
+  editDraft: [draft: ScheduleGridDraft]
 }>()
 
 const bookingLabels = {
   confirmed: 'Моя бронь',
   pending: 'На согласовании',
+  draft: 'Черновик',
 }
 
 const request = computed(() => 'applicantName' in props.item ? props.item : null)
@@ -43,10 +45,12 @@ const timeLabel = computed(() => {
 
 function selectItem () {
   const item = props.item
-  if ('status' in item) {
-    if (item.status === 'pending') emit('editBooking', item.id)
-  } else {
+  if (!('status' in item)) {
     emit('select', item)
+  } else if (item.status === 'draft') {
+    emit('editDraft', item)
+  } else if (item.status === 'pending') {
+    emit('editBooking', item.id)
   }
 }
 </script>
@@ -149,6 +153,14 @@ function selectItem () {
 }
 .event-card--pending .event-card__status {
   color: var(--color-accent);
+}
+.event-card--draft {
+  color: var(--color-text-secondary);
+  border: 1px dashed var(--color-border-strong);
+  background: var(--color-surface-muted);
+}
+.event-card--draft .event-card__status {
+  color: var(--color-text-primary);
 }
 .event-card--request {
   gap: var(--space-2-spacing);

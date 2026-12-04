@@ -11,12 +11,14 @@ const slot = z.object({
   startTime: z.string(),
   endTime: z.string(),
 })
+const slotIndex = z.number().int().nonnegative().nullable()
 const draftSchema = z.object({
   id: z.string(),
   title: z.string(),
   fields: slot,
   slots: z.array(slot),
-  editingIndex: z.number().int().nonnegative().nullable(),
+  editingIndex: slotIndex,
+  pendingEdits: z.array(z.object({ index: slotIndex, fields: slot })).optional(),
   requestId: z.string().optional(),
 })
 

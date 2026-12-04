@@ -6,22 +6,49 @@ import { useMyBookings } from './useMyBookings.ts'
 
 import { useSessionStore } from '../stores/session.ts'
 import { useConnectionStore } from '../stores/connection.ts'
+import { useBookingDraftStore } from '../stores/booking-drafts.ts'
 
 import { requestJson } from '../api.ts'
+import { draftSlotFields } from '../lib/booking-draft.ts'
+import { bookingSlotSchema } from '../lib/booking-form.ts'
 import { weekStart, withTimeMinutes } from '../lib/calendar.ts'
 import { readCachedSchedule, saveCachedWeek } from '../lib/schedule-cache.ts'
 
-import type { ActiveScheduleBooking, ScheduleResponse } from '../types/schedule.ts'
+import type { BookingDraft } from '../types/booking-draft.ts'
+import type { ActiveScheduleBooking, ScheduleGridDraft, ScheduleResponse, ScheduleRoom } from '../types/schedule.ts'
 
 function getSchedule (weekStart: string, signal: AbortSignal, onNetworkError: () => void) {
   const params = new URLSearchParams({ weekStart })
   return requestJson<ScheduleResponse>(`/schedule?${params}`, { signal, onNetworkError })
 }
 
+function draftItemsForDay (drafts: BookingDraft[], date: string, rooms: ScheduleRoom[]) {
+  const items: ScheduleGridDraft[] = []
+  for (const draft of drafts) {
+    for (const index of [...draft.slots.keys(), null]) {
+      const fields = draftSlotFields(draft, index)
+      if (fields?.date !== date || !rooms.some(room => room.id === fields.roomId)) continue
+      if (!bookingSlotSchema.safeParse(fields).success) continue
+
+      const slot = index ?? 'fields'
+      items.push({
+        ...fields,
+        id: `${draft.id}:${slot}`,
+        draftId: draft.id,
+        slot,
+        title: draft.title.trim() || 'Без названия',
+        status: 'draft',
+      })
+    }
+  }
+  return items.map(withTimeMinutes)
+}
+
 export function useSchedule (date: Ref<string>, includeMyBookings: Ref<boolean>) {
   const selectedWeekStart = computed(() => weekStart(date.value))
 
-  const { sessionChecked, user } = storeToRefs(useSessionStore())
+  const { sessionChecked, user, pending } = storeToRefs(useSessionStore())
+  const draftStore = useBookingDraftStore()
   const {
     bookings,
     loading: bookingsLoading,
@@ -84,7 +111,11 @@ export function useSchedule (date: Ref<string>, includeMyBookings: Ref<boolean>)
       booking.status === 'pending' ||
       (booking.status === 'confirmed' && !day.events.some(event => event.id === booking.eventId))
     )
-    return { ...day, bookings: activeBookings.map(withTimeMinutes) }
+    const drafts = includeMyBookings.value && user.value && !pending.value
+      ? draftItemsForDay(draftStore.list(user.value.id), date.value, day.rooms)
+      : []
+
+    return { ...day, bookings: activeBookings.map(withTimeMinutes), drafts }
   })
 
   return {

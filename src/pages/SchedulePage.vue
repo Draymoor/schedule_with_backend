@@ -16,7 +16,7 @@ import { useSessionStore } from '../stores/session.ts'
 import { useConnectionStore } from '../stores/connection.ts'
 import { localDate, today } from '../lib/calendar.ts'
 
-import type { ScheduleEvent } from '../types/schedule.ts'
+import type { ScheduleEvent, ScheduleGridDraft } from '../types/schedule.ts'
 
 const BookingReview = defineAsyncComponent(() => import('../components/BookingReview.vue'))
 
@@ -84,7 +84,7 @@ const visibleItems = computed(() => {
   if (!day) return []
 
   const query = search.value.trim().toLocaleLowerCase('ru')
-  return [...day.events, ...day.bookings].filter(item => {
+  return [...day.events, ...day.bookings, ...day.drafts].filter(item => {
     if (roomId.value && item.roomId !== roomId.value) return false
     const text = 'responsible' in item ? `${item.title} ${item.responsible}` : item.title
     return text.toLocaleLowerCase('ru').includes(query)
@@ -106,6 +106,14 @@ function resetFilters () {
 function openEvent (event: ScheduleEvent) {
   selectedEvent.value = event
   detailsOpen.value = true
+}
+
+function openDraft ({ draftId, slot }: ScheduleGridDraft) {
+  router.push({
+    name: 'booking-new',
+    query: { draft: draftId, slot },
+    state: { fromSchedule: true },
+  })
 }
 
 function openReview () {
@@ -175,6 +183,7 @@ function exitReview () {
           :loading="gridLoading"
           @select="openEvent"
           @edit-booking="router.push({ name: 'booking-edit', params: { id: $event } })"
+          @edit-draft="openDraft"
         />
         <div
           v-if="sessionError || scheduleError || cacheMiss || scheduleEmpty"
