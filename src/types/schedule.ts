@@ -94,6 +94,11 @@ export type ScheduleGridItem = (ScheduleGridEvent | ActiveScheduleBooking | Sche
   endMinutes: number
 }
 
+export interface ScheduleDay {
+  rooms: ScheduleRoom[]
+  events: Extract<ScheduleGridItem, ScheduleEvent>[]
+}
+
 export interface ScheduleResponse {
   rooms: ScheduleRoom[]
   events: ScheduleEvent[]

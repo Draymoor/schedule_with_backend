@@ -13,6 +13,7 @@ import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner, UiFab
 
 import { useSchedule } from '../composables/useSchedule.ts'
 import { useScheduleDate } from '../composables/useScheduleDate.ts'
+import { useMyBookings } from '../composables/useMyBookings.ts'
 import { useSessionStore } from '../stores/session.ts'
 import { useConnectionStore } from '../stores/connection.ts'
 import { today } from '../lib/calendar.ts'
@@ -54,10 +55,14 @@ const {
   loading: scheduleLoading,
   error: scheduleError,
   refresh: refreshSchedule,
-  bookingsLoading,
-  bookingsError,
-  refreshBookings,
-} = useSchedule(selectedDate, includeMyBookings)
+} = useSchedule(selectedDate)
+
+const {
+  items: bookingItems,
+  loading: bookingsLoading,
+  error: bookingsError,
+  refresh: refreshBookings,
+} = useMyBookings(selectedDate, schedule, includeMyBookings)
 
 const offlineText = computed(() => savedAt.value
   ? `Офлайн · Сохранено ${DateTime.fromMillis(savedAt.value, { zone: 'Europe/Moscow' }).toFormat('dd.MM, HH:mm')}`
@@ -76,7 +81,7 @@ const visibleItems = computed(() => {
   if (!day) return []
 
   const query = search.value.trim().toLocaleLowerCase('ru')
-  return [...day.events, ...day.bookings, ...day.drafts].filter(item => {
+  return [...day.events, ...bookingItems.value].filter(item => {
     if (roomId.value && item.roomId !== roomId.value) return false
     const text = 'responsible' in item ? `${item.title} ${item.responsible}` : item.title
     return text.toLocaleLowerCase('ru').includes(query)

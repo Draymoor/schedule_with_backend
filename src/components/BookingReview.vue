@@ -17,11 +17,11 @@ import { slotsOverlap } from '../lib/booking-form.ts'
 import { weekStart, withTimeMinutes } from '../lib/calendar.ts'
 import { formatCount } from '../lib/format-count.ts'
 
-import type { BookingSlot, OrganizerBooking, ScheduleEvent, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
+import type { BookingSlot, OrganizerBooking, ScheduleDay, ScheduleEvent } from '../types/schedule.ts'
 
 const date = defineModel<string>('date', { required: true })
 const props = defineProps<{
-  schedule?: { rooms: ScheduleRoom[], events: Extract<ScheduleGridItem, ScheduleEvent>[] } | null
+  schedule?: ScheduleDay | null
   loading: boolean
   failed: boolean
 }>()
