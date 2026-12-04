@@ -1,72 +1,47 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
-import { DateTime } from 'luxon'
 
-import AppHeader from '../components/AppHeader.vue'
 import WeekNavigation from '../components/WeekNavigation.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
-import EventDetails from '../components/EventDetails.vue'
 import OrganizerScheduleMenu from '../components/OrganizerScheduleMenu.vue'
 import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner, UiFab } from '../components/index.ts'
 
-import { useSchedule } from '../composables/useSchedule.ts'
-import { useScheduleDate } from '../composables/useScheduleDate.ts'
+import { useScheduleLayout } from '../composables/useScheduleLayout.ts'
 import { useMyBookings } from '../composables/useMyBookings.ts'
 import { useSessionStore } from '../stores/session.ts'
-import { useConnectionStore } from '../stores/connection.ts'
 import { today } from '../lib/calendar.ts'
 
 import type { ScheduleEvent, ScheduleGridDraft } from '../types/schedule.ts'
 
-const BookingReview = defineAsyncComponent(() => import('../components/BookingReview.vue'))
+defineEmits<{ select: [event: ScheduleEvent] }>()
 
 const router = useRouter()
 const route = useRoute()
-const { retry: retryConnection } = useConnectionStore()
 
 const session = useSessionStore()
-const { refresh: refreshSession, logout } = session
-const {
-  user,
-  loading: sessionLoading,
-  pending: sessionPending,
-  error: sessionError,
-  logoutError,
-} = storeToRefs(session)
-
-const reviewing = computed(() => route.query.mode === 'review' && user.value?.role === 'organizer' && !sessionPending.value)
-const includeMyBookings = computed(() => !reviewing.value)
-
-const selectedDate = useScheduleDate()
-const selectedEvent = ref<ScheduleEvent | null>(null)
-
-const detailsOpen = ref(false)
-const filtersOpen = ref(false)
-const search = ref('')
-const roomId = ref('')
+const { refresh: refreshSession } = session
+const { user, pending: sessionPending, error: sessionError } = storeToRefs(session)
 
 const {
+  date: selectedDate,
   schedule,
   offline,
-  savedAt,
   cacheMiss,
   loading: scheduleLoading,
   error: scheduleError,
   refresh: refreshSchedule,
-} = useSchedule(selectedDate)
+  search,
+  roomId,
+} = useScheduleLayout()
 
 const {
   items: bookingItems,
   loading: bookingsLoading,
   error: bookingsError,
   refresh: refreshBookings,
-} = useMyBookings(selectedDate, schedule, includeMyBookings)
-
-const offlineText = computed(() => savedAt.value
-  ? `Офлайн · Сохранено ${DateTime.fromMillis(savedAt.value, { zone: 'Europe/Moscow' }).toFormat('dd.MM, HH:mm')}`
-  : 'Офлайн · Доступны сохранённые дни')
+} = useMyBookings(selectedDate, schedule)
 
 const rooms = computed(() => schedule.value?.rooms ?? [])
 const roomOptions = computed(() => [
@@ -74,6 +49,7 @@ const roomOptions = computed(() => [
   ...rooms.value.map(room => ({ value: room.id, label: room.name })),
 ])
 
+const filtersOpen = ref(false)
 const filterCount = computed(() => Number(!!search.value.trim()) + Number(!!roomId.value))
 const visibleRooms = computed(() => rooms.value.filter(room => !roomId.value || room.id === roomId.value))
 const visibleItems = computed(() => {
@@ -93,16 +69,10 @@ const scheduleEmpty = computed(() => {
 
   return visibleItems.value.length === 0
 })
-const selectedRoom = computed(() => rooms.value.find(room => room.id === selectedEvent.value?.roomId))
 
 function resetFilters () {
   search.value = ''
   roomId.value = ''
-}
-
-function openEvent (event: ScheduleEvent) {
-  selectedEvent.value = event
-  detailsOpen.value = true
 }
 
 function openDraft ({ draftId, slot }: ScheduleGridDraft) {
@@ -114,146 +84,102 @@ function openDraft ({ draftId, slot }: ScheduleGridDraft) {
 }
 
 function openReview () {
-  router.push({ name: 'schedule', query: { ...route.query, date: selectedDate.value, mode: 'review' } })
+  router.push({ name: 'booking-review', query: { ...route.query, date: selectedDate.value }, hash: route.hash })
 }
-
-function exitReview () {
-  router.replace({ name: 'schedule', query: { ...route.query, date: selectedDate.value, mode: undefined } })
-}
-
 </script>
 
 <template>
-  <main class="schedule-page">
-    <AppHeader
-      :user="user"
-      :loading="sessionLoading"
-      :pending="sessionPending"
-      :offline="offline"
-      @login="router.push({ name: 'login' })"
-      @logout="logout()"
+  <WeekNavigation v-model="selectedDate" />
+  <UiBanner
+    v-if="bookingsError"
+    state="error"
+    text="Не удалось загрузить личные бронирования"
+    action-label="Повторить"
+    @action="refreshBookings()"
+  />
+  <div class="schedule-toolbar">
+    <span>Аудитории</span>
+    <span class="schedule-toolbar__note">Пример расписания</span>
+    <UiFilterChip
+      label="Фильтры"
+      :count="filterCount"
+      :selected="filterCount > 0"
+      :removable="filterCount > 0"
+      @click="filtersOpen = true"
+      @remove="resetFilters"
     />
-    <UiBanner
-      v-if="logoutError"
-      state="error"
-      :text="logoutError.message"
-      action-label="Повторить выход"
-      @action="logout()"
+  </div>
+  <div class="schedule-body">
+    <ScheduleGrid
+      v-if="schedule || gridLoading"
+      :rooms="visibleRooms"
+      :items="visibleItems"
+      :loading="gridLoading"
+      @select="$emit('select', $event)"
+      @edit-booking="router.push({ name: 'booking-edit', params: { id: $event } })"
+      @edit-draft="openDraft"
     />
-    <BookingReview
-      v-if="reviewing"
-      v-model:date="selectedDate"
-      :schedule="schedule"
-      :loading="scheduleLoading"
-      :failed="!!scheduleError"
-      @select="openEvent"
-      @retry-schedule="refreshSchedule()"
-      @exit="exitReview"
-    />
-
-    <template v-else>
-      <WeekNavigation v-model="selectedDate" />
-      <UiBanner
-        v-if="bookingsError"
-        state="error"
-        text="Не удалось загрузить личные бронирования"
+    <div
+      v-if="sessionError || scheduleError || cacheMiss || scheduleEmpty"
+      class="schedule-empty"
+    >
+      <UiEmptyState
+        v-if="sessionError"
+        title="Не удалось проверить сессию"
+        description="Попробуйте подключиться ещё раз."
+        icon="alert-triangle"
         action-label="Повторить"
-        @action="refreshBookings()"
+        @action="refreshSession()"
       />
-      <div class="schedule-toolbar">
-        <span>Аудитории</span>
-        <span class="schedule-toolbar__note">Пример расписания</span>
-        <UiFilterChip
-          label="Фильтры"
-          :count="filterCount"
-          :selected="filterCount > 0"
-          :removable="filterCount > 0"
-          @click="filtersOpen = true"
-          @remove="resetFilters"
+      <UiEmptyState
+        v-else-if="scheduleError"
+        title="Не удалось загрузить расписание"
+        description="Проверьте подключение и попробуйте ещё раз."
+        icon="alert-triangle"
+        action-label="Повторить"
+        @action="refreshSchedule()"
+      />
+      <UiEmptyState
+        v-else-if="cacheMiss"
+        title="Нет сохранённого расписания"
+        description="Этот день ещё не загружали. Выберите сохранённый день или подключитесь к сети."
+        icon="calendar"
+      />
+      <template v-else>
+        <UiEmptyState
+          v-if="filterCount"
+          title="Мероприятия не найдены"
+          description="Попробуйте изменить условия поиска."
+          icon="funnel"
+          action-label="Сбросить фильтры"
+          @action="resetFilters"
         />
-      </div>
-      <div class="schedule-body">
-        <ScheduleGrid
-          v-if="schedule || gridLoading"
-          :rooms="visibleRooms"
-          :items="visibleItems"
-          :loading="gridLoading"
-          @select="openEvent"
-          @edit-booking="router.push({ name: 'booking-edit', params: { id: $event } })"
-          @edit-draft="openDraft"
-        />
-        <div
-          v-if="sessionError || scheduleError || cacheMiss || scheduleEmpty"
-          class="schedule-empty"
-        >
-          <UiEmptyState
-            v-if="sessionError"
-            title="Не удалось проверить сессию"
-            description="Попробуйте подключиться ещё раз."
-            icon="alert-triangle"
-            action-label="Повторить"
-            @action="refreshSession()"
-          />
-          <UiEmptyState
-            v-else-if="scheduleError"
-            title="Не удалось загрузить расписание"
-            description="Проверьте подключение и попробуйте ещё раз."
-            icon="alert-triangle"
-            action-label="Повторить"
-            @action="refreshSchedule()"
-          />
-          <UiEmptyState
-            v-else-if="cacheMiss"
-            title="Нет сохранённого расписания"
-            description="Этот день ещё не загружали. Выберите сохранённый день или подключитесь к сети."
-            icon="calendar"
-          />
-          <template v-else>
-            <UiEmptyState
-              v-if="filterCount"
-              title="Мероприятия не найдены"
-              description="Попробуйте изменить условия поиска."
-              icon="funnel"
-              action-label="Сбросить фильтры"
-              @action="resetFilters"
-            />
-            <UiEmptyState
-              v-else
-              title="На этот день мероприятий нет"
-              description="Выберите другой день или вернитесь к сегодняшнему расписанию."
-              icon="calendar"
-              action-label="Сегодня"
-              @action="selectedDate = today()"
-            />
-          </template>
-        </div>
-      </div>
-
-      <template v-if="user && !offline">
-        <UiFab
-          v-if="user.role === 'user' && !scheduleLoading"
-          class="schedule-fab"
-          label="Мои заявки"
-          @click="router.push({ name: 'my-bookings', query: { entry: 'fab' } })"
-        />
-        <OrganizerScheduleMenu
-          v-else-if="user.role === 'organizer' && !sessionPending"
-          v-show="!scheduleLoading"
-          class="schedule-fab"
-          @review="openReview"
+        <UiEmptyState
+          v-else
+          title="На этот день мероприятий нет"
+          description="Выберите другой день или вернитесь к сегодняшнему расписанию."
+          icon="calendar"
+          action-label="Сегодня"
+          @action="selectedDate = today()"
         />
       </template>
-    </template>
+    </div>
+  </div>
 
-    <UiBanner
-      v-if="offline"
-      class="schedule-offline"
-      state="offline"
-      :text="offlineText"
-      action-label="Подключиться"
-      @action="retryConnection"
+  <template v-if="user && !offline">
+    <UiFab
+      v-if="user.role === 'user' && !scheduleLoading"
+      class="schedule-fab"
+      label="Мои заявки"
+      @click="router.push({ name: 'my-bookings', query: { entry: 'fab' } })"
     />
-  </main>
+    <OrganizerScheduleMenu
+      v-else-if="user.role === 'organizer' && !sessionPending"
+      v-show="!scheduleLoading"
+      class="schedule-fab"
+      @review="openReview"
+    />
+  </template>
 
   <UiSheet
     v-model:open="filtersOpen"
@@ -284,13 +210,6 @@ function exitReview () {
       </UiButton>
     </template>
   </UiSheet>
-
-  <EventDetails
-    v-if="selectedEvent"
-    v-model:open="detailsOpen"
-    :event="selectedEvent"
-    :room-name="selectedRoom?.name"
-  />
 </template>
 
 <style scoped src="../styles/schedule-page.css"></style>

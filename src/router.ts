@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 import SchedulePage from './pages/SchedulePage.vue'
+import ScheduleLayout from './pages/ScheduleLayout.vue'
 import ComponentsPage from './pages/ComponentsPage.vue'
 import LoginPage from './pages/LoginPage.vue'
 import BookingEditPage from './pages/BookingEditPage.vue'
@@ -10,7 +11,14 @@ import MyBookingsPage from './pages/MyBookingsPage.vue'
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', name: 'schedule', component: SchedulePage },
+    {
+      path: '/',
+      component: ScheduleLayout,
+      children: [
+        { path: '', name: 'schedule', component: SchedulePage },
+        { path: 'organizer/review', name: 'booking-review', component: () => import('./pages/BookingReviewPage.vue') },
+      ],
+    },
     { path: '/login', name: 'login', component: LoginPage },
     {
       path: '/bookings',

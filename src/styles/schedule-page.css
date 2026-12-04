@@ -1,19 +1,3 @@
-.schedule-page {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  min-height: 360px;
-}
-.schedule-offline {
-  position: absolute;
-  inset-inline: var(--space-16-spacing);
-  bottom: calc(var(--space-24-spacing) + var(--space-4-spacing));
-  z-index: 5;
-  width: auto;
-  max-width: 560px;
-  margin-inline: auto;
-}
 .schedule-page > .schedule-fab {
   position: absolute;
   right: var(--space-16-spacing);
@@ -53,11 +37,4 @@
   max-height: 100%;
   overflow: auto;
   pointer-events: auto;
-}
-@media (min-width: 768px) {
-  .schedule-page {
-    max-width: 1440px;
-    margin: 0 auto;
-    border-inline: 1px solid var(--color-border);
-  }
 }

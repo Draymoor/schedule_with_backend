@@ -1,31 +1,31 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { refAutoReset } from '@vueuse/core'
 
-import BookingPlacementSheet from './BookingPlacementSheet.vue'
-import BookingPublicationSheet from './BookingPublicationSheet.vue'
-import BookingReviewBar from './BookingReviewBar.vue'
-import ScheduleGrid from './ScheduleGrid.vue'
-import UiBanner from './UiBanner.vue'
-import WeekNavigation from './WeekNavigation.vue'
+import BookingPlacementSheet from '../components/BookingPlacementSheet.vue'
+import BookingPublicationSheet from '../components/BookingPublicationSheet.vue'
+import BookingReviewBar from '../components/BookingReviewBar.vue'
+import ScheduleGrid from '../components/ScheduleGrid.vue'
+import UiBanner from '../components/UiBanner.vue'
+import WeekNavigation from '../components/WeekNavigation.vue'
 
 import { useOrganizerBookings } from '../composables/useOrganizerBookings.ts'
 import { useBookingPlacement } from '../composables/useBookingPlacement.ts'
 import { useBookingPublication } from '../composables/useBookingPublication.ts'
 import { useBookingRejection } from '../composables/useBookingRejection.ts'
+import { useScheduleLayout } from '../composables/useScheduleLayout.ts'
 import { slotsOverlap } from '../lib/booking-form.ts'
 import { weekStart, withTimeMinutes } from '../lib/calendar.ts'
 import { formatCount } from '../lib/format-count.ts'
 
-import type { BookingSlot, OrganizerBooking, ScheduleDay, ScheduleEvent } from '../types/schedule.ts'
+import type { BookingSlot, OrganizerBooking, ScheduleEvent } from '../types/schedule.ts'
 
-const date = defineModel<string>('date', { required: true })
-const props = defineProps<{
-  schedule?: ScheduleDay | null
-  loading: boolean
-  failed: boolean
-}>()
-defineEmits<{ exit: [], retrySchedule: [], select: [event: ScheduleEvent] }>()
+defineEmits<{ select: [event: ScheduleEvent] }>()
+
+const route = useRoute()
+const router = useRouter()
+const { date, schedule, loading, error: scheduleError, refresh: refreshSchedule } = useScheduleLayout()
 
 const week = computed(() => weekStart(date.value))
 const { bookings, loading: bookingsLoading, error, refresh } = useOrganizerBookings(week)
@@ -42,7 +42,7 @@ const count = computed(() => bookingsLoading.value || error.value ? undefined : 
 
 const requests = computed(() => {
   const dayBookings = bookings.value.filter(booking => booking.date === date.value)
-  const events = props.schedule?.events ?? []
+  const events = schedule.value?.events ?? []
 
   return dayBookings.map(booking => {
     const eventConflicts = events.filter(event => slotsOverlap(booking, event))
@@ -57,10 +57,10 @@ const requests = computed(() => {
     }
   })
 })
-const items = computed(() => [...(props.schedule?.events ?? []), ...requests.value])
+const items = computed(() => [...(schedule.value?.events ?? []), ...requests.value])
 const conflicts = computed(() => requests.value.filter(request => request.hasConflict).length)
 const publishable = computed(() => {
-  if (!props.schedule || props.failed || count.value === undefined) return undefined
+  if (!schedule.value || scheduleError.value || count.value === undefined) return undefined
 
   return requests.value.filter(request => !request.hasEventConflict).length
 })
@@ -72,6 +72,8 @@ const notice = refAutoReset('', 4000)
 const { save, saving, error: placementError, stale: placementStale, reset: resetPlacement } = useBookingPlacement()
 const { reject, rejecting, error: rejectionError, stale: rejectionStale, reset: resetRejection } = useBookingRejection()
 const editing = shallowRef<(typeof requests.value)[number]>()
+
+onScopeDispose(() => { editing.value = undefined })
 
 watch(date, () => {
   editing.value = undefined
@@ -153,11 +155,11 @@ async function confirmPublication (selected: OrganizerBooking[]) {
   </div>
 
   <UiBanner
-    v-if="failed"
+    v-if="scheduleError"
     state="error"
     text="Не удалось загрузить расписание"
     action-label="Повторить"
-    @action="$emit('retrySchedule')"
+    @action="refreshSchedule()"
   />
   <UiBanner
     v-if="error"
@@ -190,7 +192,7 @@ async function confirmPublication (selected: OrganizerBooking[]) {
     :other-days="otherDays"
     :conflicts="conflicts"
     :publishable="publishable"
-    @exit="$emit('exit')"
+    @exit="router.push({ name: 'schedule', query: { ...route.query, date }, hash: route.hash })"
     @publish="openPublication"
   />
 

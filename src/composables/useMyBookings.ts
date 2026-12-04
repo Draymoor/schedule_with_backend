@@ -38,10 +38,10 @@ function draftItemsForDay (drafts: BookingDraft[], date: string, rooms: Schedule
   return items.map(withTimeMinutes)
 }
 
-export function useMyBookings (date: Ref<string>, schedule: Ref<ScheduleDay | null | undefined>, active: Ref<boolean>) {
+export function useMyBookings (date: Ref<string>, schedule: Ref<ScheduleDay | null | undefined>) {
   const session = useSessionStore()
   const userId = computed(() => session.user?.id ?? null)
-  const enabled = computed(() => active.value && userId.value !== null && !session.pending)
+  const enabled = computed(() => userId.value !== null && !session.pending)
 
   const draftStore = useBookingDraftStore()
   const week = computed(() => weekStart(date.value))
