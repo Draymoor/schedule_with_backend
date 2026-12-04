@@ -12,9 +12,10 @@ import OrganizerScheduleMenu from '../components/OrganizerScheduleMenu.vue'
 import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner, UiFab } from '../components/index.ts'
 
 import { useSchedule } from '../composables/useSchedule.ts'
+import { useScheduleDate } from '../composables/useScheduleDate.ts'
 import { useSessionStore } from '../stores/session.ts'
 import { useConnectionStore } from '../stores/connection.ts'
-import { localDate, today } from '../lib/calendar.ts'
+import { today } from '../lib/calendar.ts'
 
 import type { ScheduleEvent, ScheduleGridDraft } from '../types/schedule.ts'
 
@@ -37,16 +38,7 @@ const {
 const reviewing = computed(() => route.query.mode === 'review' && user.value?.role === 'organizer' && !sessionPending.value)
 const includeMyBookings = computed(() => !reviewing.value)
 
-const selectedDate = computed({
-  get () {
-    const date = route.query.date
-    if (typeof date === 'string' && localDate(date).toISODate() === date) return date
-    return today()
-  },
-  set (date: string) {
-    router.replace({ name: 'schedule', query: { ...route.query, date } })
-  },
-})
+const selectedDate = useScheduleDate()
 const selectedEvent = ref<ScheduleEvent | null>(null)
 
 const detailsOpen = ref(false)
