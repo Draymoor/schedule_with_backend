@@ -10,7 +10,7 @@ import { localDate, weekStart } from '../src/lib/calendar.ts'
 
 import type {
   BookingBatchInput, BookingBatchResult, BookingEditInput, BookingEditResponse,
-  BookingPlacementInput, BookingPublicationInput, BookingPublicationResult, MyBookingsResponse, OrganizerBooking,
+  BookingPlacementInput, BookingPublicationInput, BookingPublicationResult, EventEditInput, MyBookingsResponse, OrganizerBooking,
   ScheduleBooking, ScheduleEvent, ScheduleResponse,
 } from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
@@ -45,6 +45,7 @@ function weekQueryRoute (required: string[]) {
 
 const roomId = bookingSlotSchema.shape.roomId.refine(id => rooms.some(room => room.id === id), 'Аудитория не найдена')
 const bookingSchema = bookingEditSchema.safeExtend({ roomId })
+const eventEditSchema = z.object({ original: bookingSchema, changes: bookingSchema })
 const placementSchema = z.object({
   original: bookingSchema,
   placement: bookingSlotSchema.safeExtend({ roomId }),
@@ -56,10 +57,10 @@ const publicationSchema = z.object({
     id: z.string().trim().min(1, 'Укажите идентификатор заявки'),
   })).min(1, 'Укажите хотя бы одну заявку'),
 })
-const bookingFields = ['title', 'date', 'roomId', 'startTime', 'endTime'] as const
+const editableFields = bookingSchema.keyof().options
 
-function bookingChanged (booking: ScheduleBooking, original: BookingEditInput) {
-  return bookingFields.some(key => booking[key] !== original[key])
+function fieldsChanged (current: BookingEditInput, original: BookingEditInput) {
+  return editableFields.some(key => current[key] !== original[key])
 }
 
 function sessionResponse (user: MockUser | undefined): SessionResponse {
@@ -88,8 +89,8 @@ export function createMockServer (options: FastifyServerOptions = {}) {
 
   async function requireOrganizer (request: FastifyRequest, reply: FastifyReply) {
     const user = currentUser(request)
-    if (!user) return reply.code(401).send({ message: 'Для просмотра входящих заявок нужно войти' })
-    if (user.role !== 'organizer') return reply.code(403).send({ message: 'Входящие заявки доступны только организатору' })
+    if (!user) return reply.code(401).send({ message: 'Для доступа нужно войти' })
+    if (user.role !== 'organizer') return reply.code(403).send({ message: 'Действие доступно только организатору' })
   }
 
   function findBooking (id: string) {
@@ -155,6 +156,32 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     events: events.filter(event => weekStart(event.date) === request.query.weekStart),
   }))
 
+  server.patch<{
+    Params: { id: string }
+    Body: EventEditInput
+    Reply: { 200: ScheduleEvent } & Record<400 | 401 | 403 | 404 | 409, { message: string }>
+  }>('/api/organizer/events/:id', { onRequest: requireOrganizer }, async (request, reply) => {
+    const event = events.find(item => item.id === request.params.id)
+    if (!event) return reply.code(404).send({ message: 'Мероприятие не найдено' })
+
+    const input = eventEditSchema.safeParse(request.body)
+    if (!input.success) return reply.code(400).send({ message: input.error.issues[0]!.message })
+
+    const { original, changes } = input.data
+    if (fieldsChanged(event, original)) {
+      return reply.code(409).send({ message: 'Мероприятие изменилось. Обновите расписание.' })
+    }
+
+    if (events.some(other => other.id !== event.id && slotsOverlap(other, changes))) {
+      return reply.code(409).send({ message: 'Время пересекается с другим мероприятием в этой аудитории' })
+    }
+
+    const owner = users.find(user => user.id === event.ownerId)
+    const booking = owner?.bookings.find(item => item.eventId === event.id && item.status === 'confirmed')
+    if (booking) Object.assign(booking, changes)
+    return Object.assign(event, changes)
+  })
+
   server.get<{
     Querystring: WeekQuery
     Reply: { 200: OrganizerBooking[] } & Record<400 | 401 | 403, { message: string }>
@@ -203,7 +230,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     if (!input.success) return reply.code(400).send({ message: input.error.issues[0]!.message })
 
     const { original, placement } = input.data
-    if (bookingChanged(booking, original)) {
+    if (fieldsChanged(booking, original)) {
       return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
     }
 
@@ -226,7 +253,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
 
     const original = bookingSchema.safeParse(request.body?.original)
     if (!original.success) return reply.code(400).send({ message: original.error.issues[0]!.message })
-    if (bookingChanged(booking, original.data)) {
+    if (fieldsChanged(booking, original.data)) {
       return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
     }
 
@@ -262,7 +289,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       for (const booking of owner.bookings) {
         const item = requested.get(booking.id)
         if (!item) continue
-        if (booking.status !== 'pending' || bookingChanged(booking, item)) {
+        if (booking.status !== 'pending' || fieldsChanged(booking, item)) {
           return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
         }
 

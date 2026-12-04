@@ -36,6 +36,11 @@ export interface OrganizerBooking extends ScheduleBooking {
 
 export type BookingEditInput = Pick<ScheduleBooking, 'title' | 'roomId' | 'date' | 'startTime' | 'endTime'>
 
+export interface EventEditInput {
+  original: BookingEditInput
+  changes: BookingEditInput
+}
+
 export type BookingSlot = Omit<BookingEditInput, 'title'>
 
 export interface BookingPlacementInput {
