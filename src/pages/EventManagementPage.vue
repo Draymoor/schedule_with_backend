@@ -7,11 +7,12 @@ import EventEditSheet from '../components/EventEditSheet.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
 import UiBanner from '../components/UiBanner.vue'
 import UiButton from '../components/UiButton.vue'
+import UiModal from '../components/UiModal.vue'
 import WeekNavigation from '../components/WeekNavigation.vue'
 
 import { useEventEditor } from '../composables/useEventEditor.ts'
 import { useScheduleLayout } from '../composables/useScheduleLayout.ts'
-import { localDate } from '../lib/calendar.ts'
+import { fullDate, localDate } from '../lib/calendar.ts'
 
 import type { BookingEditInput, ScheduleEvent } from '../types/schedule.ts'
 
@@ -20,9 +21,9 @@ const router = useRouter()
 const { date, schedule, loading, error: scheduleError, refresh } = useScheduleLayout()
 const dayLabel = computed(() => localDate(date.value).toFormat('d MMMM'))
 
-const { save, saving, error, stale, reset } = useEventEditor()
+const { save, cancel, pending, error, stale, reset } = useEventEditor()
 const selected = shallowRef<ScheduleEvent>()
-const editing = ref(false)
+const view = ref<'details' | 'edit' | 'cancel'>('details')
 const selectedRoom = computed(() => schedule.value?.rooms.find(room => room.id === selected.value?.roomId))
 
 function openEvent (event: ScheduleEvent) {
@@ -32,7 +33,14 @@ function openEvent (event: ScheduleEvent) {
 
 function closeEvent () {
   selected.value = undefined
-  editing.value = false
+  view.value = 'details'
+}
+
+function backToDetails () {
+  if (pending.value) return
+
+  reset()
+  view.value = 'details'
 }
 
 watch(date, () => {
@@ -54,6 +62,16 @@ async function saveChanges (changes: BookingEditInput) {
   } else if (stale.value) {
     closeEvent()
   }
+}
+
+async function confirmCancellation () {
+  const original = selected.value
+  if (!original) return
+
+  const cancelled = await cancel(original)
+  if (selected.value !== original) return
+
+  if (cancelled || stale.value) closeEvent()
 }
 </script>
 
@@ -91,15 +109,49 @@ async function saveChanges (changes: BookingEditInput) {
 
   <template v-if="selected">
     <EventEditSheet
-      v-if="editing"
+      v-if="view === 'edit'"
       open
       :event="selected"
       :rooms="schedule?.rooms ?? []"
-      :saving="saving"
+      :saving="pending"
       :error="error?.message"
       @save="saveChanges"
       @update:open="closeEvent"
     />
+    <UiModal
+      v-else-if="view === 'cancel'"
+      open
+      title="Отменить мероприятие?"
+      :description="`«${selected.title}»`"
+      :dismissible="!pending"
+      @update:open="backToDetails"
+    >
+      <p class="cancellation-interval">
+        {{ fullDate(selected.date) }} · {{ selected.startTime }}–{{ selected.endTime }} · {{ selectedRoom?.name ?? selected.roomId }}
+      </p>
+      <UiBanner
+        v-if="error"
+        state="error"
+        :text="error.message"
+      />
+
+      <template #actions>
+        <UiButton
+          variant="secondary"
+          :disabled="pending"
+          @click="backToDetails"
+        >
+          Назад
+        </UiButton>
+        <UiButton
+          variant="danger"
+          :loading="pending"
+          @click="confirmCancellation"
+        >
+          Отменить
+        </UiButton>
+      </template>
+    </UiModal>
     <EventDetails
       v-else
       open
@@ -108,8 +160,14 @@ async function saveChanges (changes: BookingEditInput) {
       @update:open="closeEvent"
     >
       <template #actions>
-        <UiButton @click="editing = true">
+        <UiButton @click="view = 'edit'">
           Изменить
+        </UiButton>
+        <UiButton
+          variant="danger"
+          @click="view = 'cancel'"
+        >
+          Отменить мероприятие
         </UiButton>
       </template>
     </EventDetails>
@@ -126,5 +184,9 @@ async function saveChanges (changes: BookingEditInput) {
   padding-inline: var(--space-16-spacing);
   color: var(--color-text-secondary);
   font: var(--typography-label);
+}
+.cancellation-interval {
+  color: var(--color-text-secondary);
+  font: var(--typography-body-small);
 }
 </style>

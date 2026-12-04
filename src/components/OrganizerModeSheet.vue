@@ -22,7 +22,7 @@ defineEmits<{ retry: [], review: [], manage: [] }>()
     >
       <span class="mode-option__text">
         <span>Управление мероприятиями</span>
-        <small>Изменить или перенести мероприятие</small>
+        <small>Изменить, перенести или отменить мероприятие</small>
       </span>
       <UiIcon name="chevron-right" />
     </button>

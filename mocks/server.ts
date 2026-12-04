@@ -100,6 +100,11 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     }
   }
 
+  function findEventBooking (event: ScheduleEvent) {
+    const owner = users.find(user => user.id === event.ownerId)
+    return owner?.bookings.find(item => item.eventId === event.id && item.status === 'confirmed')
+  }
+
   function findOwnBooking (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
     const user = currentUser(request)
     if (!user) {
@@ -176,10 +181,33 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       return reply.code(409).send({ message: 'Время пересекается с другим мероприятием в этой аудитории' })
     }
 
-    const owner = users.find(user => user.id === event.ownerId)
-    const booking = owner?.bookings.find(item => item.eventId === event.id && item.status === 'confirmed')
+    const booking = findEventBooking(event)
     if (booking) Object.assign(booking, changes)
     return Object.assign(event, changes)
+  })
+
+  server.post<{
+    Params: { id: string }
+    Body: { original: BookingEditInput }
+    Reply: { 200: { id: string } } & Record<400 | 401 | 403 | 404 | 409, { message: string }>
+  }>('/api/organizer/events/:id/cancel', { onRequest: requireOrganizer }, async (request, reply) => {
+    const index = events.findIndex(item => item.id === request.params.id)
+    const event = events[index]
+    if (!event) return reply.code(404).send({ message: 'Мероприятие не найдено' })
+
+    const original = bookingSchema.safeParse(request.body?.original)
+    if (!original.success) return reply.code(400).send({ message: original.error.issues[0]!.message })
+    if (fieldsChanged(event, original.data)) {
+      return reply.code(409).send({ message: 'Мероприятие изменилось. Обновите расписание.' })
+    }
+
+    const booking = findEventBooking(event)
+    if (booking) {
+      booking.status = 'cancelled'
+      delete booking.eventId
+    }
+    events.splice(index, 1)
+    return { id: event.id }
   })
 
   server.get<{

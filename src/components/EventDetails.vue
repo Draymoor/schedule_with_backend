@@ -21,6 +21,7 @@ defineProps<{
     :title="`${event.startTime}–${event.endTime}`"
     title-size="display"
     close-variant="muted"
+    :actions-layout="$slots.actions ? 'stack' : 'row'"
     content-class="event-details-sheet"
   >
     <DialogDescription as-child>
@@ -65,6 +66,9 @@ defineProps<{
 }
 .event-details-sheet .ui-dialog__header .ui-icon-button {
   border-radius: var(--radius-full);
+}
+.event-details-sheet.ui-dialog--stack-actions .ui-dialog__actions {
+  padding-inline: var(--space-4-spacing);
 }
 .event-details__subject {
   display: flex;

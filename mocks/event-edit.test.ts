@@ -5,7 +5,7 @@ import { demoDate, events } from './data.ts'
 import { login, startServer } from './test-utils.ts'
 import { shiftDate, weekStart } from '../src/lib/calendar.ts'
 
-import type { BookingEditInput, BookingEditResponse, ScheduleBooking, ScheduleResponse } from '../src/types/schedule.ts'
+import type { BookingEditInput, BookingEditResponse, MyBookingsResponse, ScheduleBooking, ScheduleResponse } from '../src/types/schedule.ts'
 
 const route = '/api/organizer/events'
 const lecture = events.find(event => event.id === 'lecture')!
@@ -135,4 +135,67 @@ test('concurrent moves across weeks keep one event and one linked booking at the
     assert.deepEqual(schedule.events.filter(item => item.id === event.id), query === newWeekQuery ? [updatedEvent] : [])
     assert.deepEqual(bookings.filter(item => item.id === confirmed.id), query === newWeekQuery ? [updatedBooking] : [])
   }
+})
+
+test('only an organizer can cancel a standalone event', async t => {
+  const server = startServer(t)
+  const request = { method: 'POST', url: `${route}/${lecture.id}/cancel`, payload: { original: fields(lecture) } } as const
+  const guest = await server.inject(request)
+  assert.equal(guest.statusCode, 401)
+  for (const name of ['anna', 'admin']) {
+    const cookies = await login(server, name)
+    const forbidden = await server.inject({ ...request, cookies })
+    assert.equal(forbidden.statusCode, 403, name)
+  }
+
+  const cookies = await login(server, 'ivan')
+  const before = await read<ScheduleResponse>(server, '/api/schedule' + weekQuery)
+  const cancelled = await server.inject({ ...request, cookies })
+  assert.equal(cancelled.statusCode, 200)
+  assert.deepEqual(cancelled.json(), { id: lecture.id })
+
+  const missing = await server.inject({ ...request, cookies })
+  assert.equal(missing.statusCode, 404)
+  const after = await read<ScheduleResponse>(server, '/api/schedule' + weekQuery)
+  assert.deepEqual(after.events, before.events.filter(item => item.id !== lecture.id))
+})
+
+test('cancellation rejects invalid and outdated snapshots while preserving a later edit', async t => {
+  const { server, request, event, original, confirmed, anna, bookingUrl } = await publishStudyGroup(t)
+  const cancel = { method: 'POST', url: `${request.url}/cancel`, cookies: request.cookies } as const
+  const invalid = await server.inject({ ...cancel, payload: { original: { title: original.title } } })
+  assert.equal(invalid.statusCode, 400)
+
+  const changes = { ...original, title: 'Встреча перед экзаменом' }
+  const edit = await server.inject({ ...request, payload: { original, changes } })
+  assert.equal(edit.statusCode, 200)
+  const stale = await server.inject({ ...cancel, payload: { original } })
+  assert.equal(stale.statusCode, 409)
+
+  const schedule = await read<ScheduleResponse>(server, '/api/schedule' + weekQuery)
+  const detail = await read<BookingEditResponse>(server, bookingUrl, anna)
+  assert.deepEqual(schedule.events.find(item => item.id === event.id), { ...event, ...changes })
+  assert.deepEqual(detail.booking, { ...confirmed, ...changes })
+})
+
+test('competing cancellations release the slot once and keep the cancelled booking in the owner’s lists', async t => {
+  const { server, request, event, original, confirmed, anna, bookingUrl } = await publishStudyGroup(t)
+  const cancel = { method: 'POST', url: `${request.url}/cancel`, cookies: request.cookies, payload: { original } } as const
+  const results = await Promise.all([server.inject(cancel), server.inject(cancel)])
+  assert.deepEqual(results.map(result => result.statusCode).sort(), [200, 404])
+
+  const schedule = await read<ScheduleResponse>(server, '/api/schedule' + weekQuery)
+  assert.ok(!schedule.events.some(item => item.id === event.id))
+  const expected = { id: confirmed.id, ...original, status: 'cancelled' }
+  const detail = await read<BookingEditResponse>(server, bookingUrl, anna)
+  const list = await read<MyBookingsResponse>(server, '/api/me/bookings', anna)
+  const week = await read<ScheduleBooking[]>(server, '/api/me/bookings' + weekQuery, anna)
+  assert.deepEqual(detail.booking, expected)
+  assert.deepEqual(list.bookings.filter(item => item.id === confirmed.id), [expected])
+  assert.deepEqual(week.filter(item => item.id === confirmed.id), [expected])
+
+  const reused = await server.inject({
+    ...request, url: `${route}/${lecture.id}`, payload: { original: fields(lecture), changes: original },
+  })
+  assert.equal(reused.statusCode, 200)
 })
