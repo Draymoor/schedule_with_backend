@@ -3,6 +3,13 @@ import type { TestContext } from 'node:test'
 
 import { createMockServer } from './server.ts'
 
+import type { BookingEditInput } from '../src/types/schedule.ts'
+
+export function publicationItem ({ id, title, roomId, date, startTime, endTime }: BookingEditInput & { id: string }) {
+  const placement = { roomId, date, startTime, endTime }
+  return { id, original: { title, ...placement }, placement }
+}
+
 export function startServer (t: TestContext) {
   const server = createMockServer()
   t.after(() => server.close())

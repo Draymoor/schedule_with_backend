@@ -50,7 +50,7 @@ export interface BookingPlacementInput {
 
 export interface BookingPublicationInput {
   requestId: string
-  items: (BookingEditInput & { id: string })[]
+  items: (BookingPlacementInput & { id: string })[]
 }
 
 export interface BookingPublicationResult {

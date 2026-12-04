@@ -10,8 +10,8 @@ import { localDate, weekStart } from '../src/lib/calendar.ts'
 
 import type {
   BookingBatchInput, BookingBatchResult, BookingEditInput, BookingEditResponse,
-  BookingPlacementInput, BookingPublicationInput, BookingPublicationResult, EventEditInput, MyBookingsResponse, OrganizerBooking,
-  ScheduleBooking, ScheduleEvent, ScheduleResponse,
+  BookingPlacementInput, BookingPublicationInput, BookingPublicationResult, BookingSlot,
+  EventEditInput, MyBookingsResponse, OrganizerBooking, ScheduleBooking, ScheduleEvent, ScheduleResponse,
 } from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
 
@@ -53,7 +53,7 @@ const placementSchema = z.object({
 
 const publicationSchema = z.object({
   requestId: z.string().trim().min(1, 'Укажите идентификатор запроса'),
-  items: z.array(bookingSchema.safeExtend({
+  items: z.array(placementSchema.extend({
     id: z.string().trim().min(1, 'Укажите идентификатор заявки'),
   })).min(1, 'Укажите хотя бы одну заявку'),
 })
@@ -308,34 +308,39 @@ export function createMockServer (options: FastifyServerOptions = {}) {
 
     const requested = new Map(items.map(item => [item.id, item]))
     if (requested.size !== items.length) return reply.code(400).send({ message: 'Заявка указана несколько раз' })
-    if (items.some(item => item.date !== items[0]!.date)) {
+
+    const date = items[0]!.placement.date
+    if (items.some(item => item.placement.date !== date)) {
       return reply.code(400).send({ message: 'Выберите заявки на один день' })
     }
 
-    const selected: { booking: ScheduleBooking; event: ScheduleEvent }[] = []
+    const selected: { booking: ScheduleBooking; placement: BookingSlot; event: ScheduleEvent }[] = []
     for (const owner of users) {
       for (const booking of owner.bookings) {
         const item = requested.get(booking.id)
         if (!item) continue
-        if (booking.status !== 'pending' || fieldsChanged(booking, item)) {
+
+        const { original, placement } = item
+        if (booking.status !== 'pending' || fieldsChanged(booking, original)) {
           return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
         }
+        if (original.date !== placement.date) {
+          return reply.code(400).send({ message: 'Публикация доступна в пределах дня заявки' })
+        }
 
-        const conflict = events.some(event => slotsOverlap(event, booking)) ||
-          selected.some(({ event }) => slotsOverlap(event, booking))
+        const conflict = events.some(event => slotsOverlap(event, placement)) ||
+          selected.some(({ event }) => slotsOverlap(event, placement))
         if (conflict) return reply.code(409).send({ message: 'Время публикации пересекается с другим мероприятием' })
 
-        const { title, date, roomId, startTime, endTime } = booking
-        const event = { id: randomUUID(), title, date, roomId, startTime, endTime, ownerId: owner.id, responsible: owner.name }
-        selected.push({ booking, event })
+        const event = { id: randomUUID(), title: booking.title, ...placement, ownerId: owner.id, responsible: owner.name }
+        selected.push({ booking, placement, event })
       }
     }
     if (selected.length !== items.length) return reply.code(409).send({ message: 'Заявка больше не доступна для публикации' })
 
-    for (const { booking, event } of selected) {
+    for (const { booking, placement, event } of selected) {
       events.push(event)
-      booking.status = 'confirmed'
-      booking.eventId = event.id
+      Object.assign(booking, placement, { status: 'confirmed', eventId: event.id })
     }
     organizer.publications.set(requestId, input)
     return { publishedCount: selected.length }

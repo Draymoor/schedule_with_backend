@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 
 import { demoDate, events } from './data.ts'
-import { login, startServer } from './test-utils.ts'
+import { login, publicationItem, startServer } from './test-utils.ts'
 import { shiftDate, weekStart } from '../src/lib/calendar.ts'
 
 import type { BookingEditInput, BookingEditResponse, MyBookingsResponse, ScheduleBooking, ScheduleResponse } from '../src/types/schedule.ts'
@@ -27,13 +27,13 @@ async function publishStudyGroup (t: TestContext) {
   const ivan = await login(server, 'ivan')
   const bookingUrl = '/api/me/bookings/study-group'
   const { booking } = await read<BookingEditResponse>(server, bookingUrl, anna)
-  const original = fields(booking)
+  const item = publicationItem(booking)
 
   const published = await server.inject({
     method: 'POST',
     url: '/api/organizer/bookings/publish',
     cookies: ivan,
-    payload: { requestId: 'publish-study-group', items: [{ id: booking.id, ...original }] },
+    payload: { requestId: 'publish-study-group', items: [item] },
   })
   assert.equal(published.statusCode, 200)
 
@@ -42,7 +42,7 @@ async function publishStudyGroup (t: TestContext) {
   const event = events.find(item => item.id === confirmed.eventId)
   assert.ok(event)
   const request = { method: 'PATCH', url: `${route}/${event.id}`, cookies: ivan } as const
-  return { server, request, event, original, confirmed, anna, bookingUrl }
+  return { server, request, event, original: item.original, confirmed, anna, bookingUrl }
 }
 
 test('editing a published event requires an organizer and an existing event', async t => {

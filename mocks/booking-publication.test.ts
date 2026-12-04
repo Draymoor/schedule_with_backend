@@ -2,26 +2,23 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { demoDate, users } from './data.ts'
-import { login, startServer } from './test-utils.ts'
+import { login, publicationItem, startServer } from './test-utils.ts'
 import { weekStart } from '../src/lib/calendar.ts'
 
 import type {
   BookingBatchResult, BookingEditResponse, BookingPublicationInput,
-  OrganizerBooking, ScheduleBooking, ScheduleResponse,
+  OrganizerBooking, ScheduleResponse,
 } from '../src/types/schedule.ts'
 
 const route = '/api/organizer/bookings/publish'
 const weekQuery = `?weekStart=${weekStart(demoDate)}`
 const allBookings = users.flatMap(user => user.bookings)
 
-function publicationItem ({ id, title, roomId, date, startTime, endTime }: ScheduleBooking) {
-  return { id, title, roomId, date, startTime, endTime }
-}
-
 const study = publicationItem(allBookings.find(booking => booking.id === 'study-group')!)
 const presentation = publicationItem(allBookings.find(booking => booking.id === 'presentation')!)
 const nextDay = publicationItem(allBookings.find(booking => booking.id === 'late-project')!)
-const input: BookingPublicationInput = { requestId: 'publish-test', items: [study, presentation] }
+const movedStudy = { ...study, placement: { ...study.placement, roomId: 'b201', startTime: '22:30', endTime: '24:00' } }
+const input: BookingPublicationInput = { requestId: 'publish-test', items: [movedStudy, presentation] }
 const request = { method: 'POST', url: route, payload: input } as const
 
 async function readState (server: ReturnType<typeof startServer>, cookies: Awaited<ReturnType<typeof login>>) {
@@ -73,7 +70,7 @@ test('publishing links each confirmed booking to one public event, including aft
   assert.equal(new Set(added.map(event => event.id)).size, 2)
 
   for (const [item, ownerId, responsible, cookies] of [
-    [study, 'anna', 'Анна Смирнова', anna], [presentation, 'ivan', 'Иван Соколов', ivan],
+    [movedStudy, 'anna', 'Анна Смирнова', anna], [presentation, 'ivan', 'Иван Соколов', ivan],
   ] as const) {
     const detail = await server.inject({ url: `/api/me/bookings/${item.id}`, cookies })
     assert.equal(detail.statusCode, 200)
@@ -81,11 +78,12 @@ test('publishing links each confirmed booking to one public event, including aft
     const event = added.find(event => event.id === booking.eventId)
     assert.ok(event)
     assert.notEqual(event.id, item.id)
-    assert.deepEqual(event, { ...item, id: event.id, ownerId, responsible })
-    assert.deepEqual(booking, { ...item, status: 'confirmed', eventId: event.id })
+    const fields = { title: item.original.title, ...item.placement }
+    assert.deepEqual(event, { ...fields, id: event.id, ownerId, responsible })
+    assert.deepEqual(booking, { ...fields, id: item.id, status: 'confirmed', eventId: event.id })
   }
 
-  for (const payload of [{ ...input, items: [study] }, { ...input, requestId: 'new-publication' }]) {
+  for (const payload of [{ ...input, items: [study, presentation] }, { ...input, requestId: 'new-publication' }]) {
     const invalidRetry = await server.inject({ ...request, cookies: ivan, payload })
     assert.equal(invalidRetry.statusCode, 409)
   }
@@ -104,23 +102,33 @@ test('invalid input and stale booking snapshots leave the entire batch pending',
   const before = await readState(server, cookies)
   for (const payload of [
     {}, { ...input, requestId: ' ' }, { ...input, items: [] }, { ...input, items: [study, study] },
-    { ...input, items: [study, nextDay] }, { ...input, items: [study, { id: presentation.id }] },
+    { ...input, items: [study, nextDay] }, { ...input, items: [{ id: study.id, original: study.original }] },
+    { ...input, items: [{ id: study.id, placement: study.placement }] },
+    ...[{ roomId: 'missing' }, { date: nextDay.original.date }, { endTime: '16:10' }, { endTime: '24:01' }]
+      .map(change => ({ ...input, items: [{ ...study, placement: { ...study.placement, ...change } }] })),
   ]) {
     const response = await server.inject({ ...request, cookies, payload })
     assert.equal(response.statusCode, 400, JSON.stringify(payload))
   }
 
   for (const changes of [
-    { id: 'missing' }, { title: 'Другое название' }, { roomId: 'a101' },
-    { date: nextDay.date }, { startTime: '18:15' }, { endTime: '19:30' },
+    { title: 'Другое название' }, { roomId: 'a101' }, { date: nextDay.original.date },
+    { startTime: '18:15' }, { endTime: '19:30' },
   ]) {
-    const payload = { ...input, items: [{ ...presentation, ...changes }] }
+    const original = { ...presentation.original, ...changes }
+    const placement = { ...presentation.placement, date: original.date }
+    const payload = { ...input, items: [{ id: presentation.id, original, placement }] }
     const response = await server.inject({ ...request, cookies, payload })
     assert.equal(response.statusCode, 409, JSON.stringify(changes))
   }
-  const staleBatch = { ...input, items: [study, { ...presentation, title: 'Прежнее название' }] }
-  const response = await server.inject({ ...request, cookies, payload: staleBatch })
-  assert.equal(response.statusCode, 409)
+
+  for (const stale of [
+    { ...presentation, id: 'missing' },
+    { ...presentation, original: { ...presentation.original, title: 'Прежнее название' } },
+  ]) {
+    const response = await server.inject({ ...request, cookies, payload: { ...input, items: [movedStudy, stale] } })
+    assert.equal(response.statusCode, 409)
+  }
 
   const unchanged = await readState(server, cookies)
   assert.deepEqual(unchanged, before)
@@ -143,17 +151,25 @@ test('public and within-batch overlaps reject every item, while adjacent interva
   assert.equal(created.statusCode, 201)
   const [first, adjacent, overlapsFirst, overlapsSeminar] = created.json<BookingBatchResult>().bookings.map(publicationItem)
   const before = await readState(server, cookies)
-  for (const conflict of [overlapsFirst, overlapsSeminar]) {
-    const payload = { ...input, items: [first, conflict] }
+  for (const items of [
+    [first, { ...adjacent, placement: overlapsSeminar.placement }],
+    [first, { ...adjacent, placement: overlapsFirst.placement }],
+    [{ ...first, placement: adjacent.placement }, adjacent],
+  ]) {
+    const payload = { ...input, items }
     const response = await server.inject({ ...request, cookies, payload })
     assert.equal(response.statusCode, 409)
   }
   const unchanged = await readState(server, cookies)
   assert.deepEqual(unchanged, before)
 
-  const accepted = await server.inject({ ...request, cookies, payload: { ...input, items: [first, adjacent] } })
+  const moved = { ...overlapsSeminar, placement: adjacent.placement }
+  const accepted = await server.inject({ ...request, cookies, payload: { ...input, items: [first, moved] } })
   assert.equal(accepted.statusCode, 200)
   assert.deepEqual(accepted.json(), { publishedCount: 2 })
+
+  const after = await readState(server, cookies)
+  assert.deepEqual(after.pending, before.pending.filter(booking => booking.id !== first.id && booking.id !== moved.id))
 
   const later = await server.inject({ ...request, cookies, payload: { requestId: 'later', items: [overlapsFirst] } })
   assert.equal(later.statusCode, 409)

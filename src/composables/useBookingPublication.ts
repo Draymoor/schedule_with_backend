@@ -12,7 +12,7 @@ export function useBookingPublication () {
   const session = useSessionStore()
 
   async function refreshPublication (input: BookingPublicationInput) {
-    const week = weekStart(input.items[0]!.date)
+    const week = weekStart(input.items[0]!.placement.date)
     await Promise.all([
       client.invalidateQueries({ queryKey: ['schedule', week], exact: true, refetchType: 'all' }),
       client.invalidateQueries({ queryKey: ['organizer', 'bookings', week] }),
@@ -39,8 +39,11 @@ export function useBookingPublication () {
   async function publish (bookings: OrganizerBooking[]) {
     if (!bookings.length || mutation.isPending.value || session.user?.role !== 'organizer') return
 
-    const items = bookings.map(({ id, title, date, roomId, startTime, endTime }) =>
-      ({ id, title, date, roomId, startTime, endTime }))
+    const items = bookings.map(({ id, title, date, roomId, startTime, endTime }) => {
+      const placement = { date, roomId, startTime, endTime }
+      return { id, original: { title, ...placement }, placement }
+    })
+
     const previous = mutation.variables.value
     const requestId = previous && JSON.stringify(previous.items) === JSON.stringify(items)
       ? previous.requestId

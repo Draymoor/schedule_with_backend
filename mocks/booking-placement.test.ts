@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { demoDate } from './data.ts'
-import { login, startServer } from './test-utils.ts'
+import { login, publicationItem, startServer } from './test-utils.ts'
 import { shiftDate, weekStart } from '../src/lib/calendar.ts'
 
 import type { BookingEditInput, BookingEditResponse, BookingSlot, OrganizerBooking, ScheduleBooking } from '../src/types/schedule.ts'
@@ -38,8 +38,9 @@ test('only an organizer can move a pending booking', async t => {
   const missing = await server.inject({ ...request, cookies, url: `${route}/missing/placement` })
   assert.equal(missing.statusCode, 404)
 
+  const item = publicationItem({ id, ...original })
   const published = await server.inject({
-    method: 'POST', url: `${route}/publish`, cookies, payload: { requestId: 'accept', items: [{ id, ...original }] },
+    method: 'POST', url: `${route}/publish`, cookies, payload: { requestId: 'accept', items: [item] },
   })
   assert.equal(published.statusCode, 200)
   const reviewed = await server.inject({ ...request, cookies })
@@ -134,7 +135,7 @@ test('moving onto a public event keeps the request pending and blocks publicatio
   const item = { id, title: original.title, ...overlap }
   assert.deepEqual(saved.json(), { ...item, status: 'pending', applicantName: 'Анна Смирнова' })
   const published = await server.inject({
-    method: 'POST', url: `${route}/publish`, cookies, payload: { requestId: 'overlap', items: [item] },
+    method: 'POST', url: `${route}/publish`, cookies, payload: { requestId: 'overlap', items: [publicationItem(item)] },
   })
   assert.equal(published.statusCode, 409)
 })

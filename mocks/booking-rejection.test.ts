@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { demoDate, tomorrow } from './data.ts'
-import { login, startServer } from './test-utils.ts'
+import { login, publicationItem, startServer } from './test-utils.ts'
 import { weekStart } from '../src/lib/calendar.ts'
 
 import type { BookingEditResponse, MyBookingsResponse, OrganizerBooking, ScheduleBooking } from '../src/types/schedule.ts'
@@ -88,8 +88,9 @@ test('an already published booking and its event survive a stale rejection', asy
   const server = startServer(t)
   const cookies = await login(server, 'ivan')
   const anna = await login(server, 'anna')
+  const item = publicationItem({ id, ...original })
   const published = await server.inject({
-    method: 'POST', url: route + '/publish', cookies, payload: { requestId: 'publish-first', items: [{ id, ...original }] },
+    method: 'POST', url: route + '/publish', cookies, payload: { requestId: 'publish-first', items: [item] },
   })
   assert.equal(published.statusCode, 200)
 
