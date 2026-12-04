@@ -1,22 +1,26 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 
 import EventCard from './EventCard.vue'
 import UiSkeleton from './UiSkeleton.vue'
 
+import { useScheduleDrag } from '../composables/useScheduleDrag.ts'
+import { slotsOverlap } from '../lib/booking-form.ts'
 import { timeLabel } from '../lib/calendar.ts'
 
-import type { ScheduleEvent, ScheduleGridDraft, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
+import type { BookingSlot, ScheduleEvent, ScheduleGridDraft, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
 
 const props = defineProps<{
   rooms: ScheduleRoom[]
   items: ScheduleGridItem[]
   loading?: boolean
+  canMove?: (item: ScheduleGridItem) => boolean
 }>()
-defineEmits<{
+const emit = defineEmits<{
   select: [event: ScheduleEvent]
   editBooking: [id: string]
   editDraft: [draft: ScheduleGridDraft]
+  move: [item: ScheduleGridItem, placement: BookingSlot]
 }>()
 
 const startHour = computed(() => {
@@ -28,6 +32,18 @@ const hourHeight = 56
 const edgeOffset = 8
 const contentHeight = computed(() => (endHour - startHour.value) * hourHeight + edgeOffset * 2)
 const hours = computed(() => Array.from({ length: endHour - startHour.value + 1 }, (_, index) => startHour.value + index))
+
+const grid = useTemplateRef('grid')
+const { preview, updatePreview, suppressDragClick } = useScheduleDrag(grid, {
+  hourHeight,
+  firstMinute: () => startHour.value * 60,
+  findItem: id => props.items.find(item => item.id === id && props.canMove?.(item)),
+  drop: (item, placement) => emit('move', item, placement),
+})
+const previewConflict = computed(() => {
+  const slot = preview.value
+  return slot && props.items.some(item => (item.id !== slot.id || !props.canMove?.(item)) && slotsOverlap(slot, item))
+})
 
 interface OverlapGroup {
   startMinutes: number
@@ -98,7 +114,12 @@ function cardStyle (
 </script>
 
 <template>
-  <section class="schedule-grid">
+  <section
+    ref="grid"
+    class="schedule-grid"
+    @click.capture="suppressDragClick"
+    @scroll.passive="updatePreview"
+  >
     <div
       class="schedule-grid__content"
       :style="{ gridTemplateColumns }"
@@ -132,6 +153,7 @@ function cardStyle (
         v-for="column in columns"
         :key="column.id"
         class="schedule-grid__column"
+        :data-room-id="column.id"
       >
         <div
           v-for="hour in hours"
@@ -156,13 +178,23 @@ function cardStyle (
             v-for="{ item, lane } in group.cards"
             :key="`${'status' in item ? item.status : 'event'}:${item.id}`"
             :item="item"
+            :movable="canMove?.(item)"
             :compact="group.laneEnds.length > 1"
             :style="cardStyle(item, lane, group.laneEnds.length)"
+            :class="{ 'schedule-grid__drag-source': preview?.id === item.id && canMove?.(item) }"
             @select="$emit('select', $event)"
             @edit-booking="$emit('editBooking', $event)"
             @edit-draft="$emit('editDraft', $event)"
           />
         </template>
+        <div
+          v-if="preview?.roomId === column.id"
+          class="schedule-grid__preview"
+          :class="{ 'schedule-grid__preview--conflict': previewConflict }"
+          :style="cardStyle(preview)"
+        >
+          <span>{{ preview.startTime }}–{{ preview.endTime }}</span>
+        </div>
       </div>
     </div>
   </section>
@@ -229,7 +261,28 @@ function cardStyle (
 }
 .schedule-grid__column {
   position: relative;
+  isolation: isolate;
   border-left: 1px solid var(--color-border);
+}
+.schedule-grid__drag-source {
+  opacity: 0.4;
+}
+.schedule-grid__preview {
+  position: absolute;
+  pointer-events: none;
+  padding-inline: var(--space-4-spacing);
+  border: 2px solid currentColor;
+  border-radius: var(--radius-8);
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+  font: var(--typography-time);
+}
+.schedule-grid__preview--conflict {
+  color: var(--color-status-pending);
+  background: var(--color-collision-bg);
+}
+.schedule-grid__preview span {
+  background: inherit;
 }
 .schedule-grid__line {
   position: absolute;

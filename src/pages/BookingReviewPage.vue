@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { refAutoReset } from '@vueuse/core'
 
@@ -8,18 +8,19 @@ import BookingPublicationSheet from '../components/BookingPublicationSheet.vue'
 import BookingReviewBar from '../components/BookingReviewBar.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
 import UiBanner from '../components/UiBanner.vue'
+import UiButton from '../components/UiButton.vue'
 import WeekNavigation from '../components/WeekNavigation.vue'
 
 import { useOrganizerBookings } from '../composables/useOrganizerBookings.ts'
 import { useBookingPlacement } from '../composables/useBookingPlacement.ts'
 import { useBookingPublication } from '../composables/useBookingPublication.ts'
 import { useBookingRejection } from '../composables/useBookingRejection.ts'
+import { useBookingReviewGrid } from '../composables/useBookingReviewGrid.ts'
 import { useScheduleLayout } from '../composables/useScheduleLayout.ts'
-import { slotsOverlap } from '../lib/booking-form.ts'
-import { weekStart, withTimeMinutes } from '../lib/calendar.ts'
+import { weekStart } from '../lib/calendar.ts'
 import { formatCount } from '../lib/format-count.ts'
 
-import type { BookingSlot, OrganizerBooking } from '../types/schedule.ts'
+import type { BookingSlot } from '../types/schedule.ts'
 
 const route = useRoute()
 const router = useRouter()
@@ -38,33 +39,21 @@ const counts = computed(() => {
 const otherDays = computed(() => Object.keys(counts.value).filter(day => day !== date.value).length)
 const count = computed(() => bookingsLoading.value || error.value ? undefined : counts.value[date.value] ?? 0)
 
-const requests = computed(() => {
-  const dayBookings = bookings.value.filter(booking => booking.date === date.value)
-  const events = schedule.value?.events ?? []
-
-  return dayBookings.map(booking => {
-    const eventConflicts = events.filter(event => slotsOverlap(booking, event))
-    const bookingConflicts = dayBookings.filter(other => other.id !== booking.id && slotsOverlap(booking, other))
-    const conflicts = [...eventConflicts, ...bookingConflicts]
-
-    return {
-      ...withTimeMinutes(booking),
-      conflicts,
-      hasConflict: conflicts.length > 0,
-      hasEventConflict: eventConflicts.length > 0,
-    }
-  })
-})
+const {
+  requests, moveCount, outdated, canMove, stage, remove, clear, publicationConflict,
+} = useBookingReviewGrid(date, bookings, schedule)
+const outdatedMove = computed(() => count.value === undefined ? undefined : outdated.value[0])
 const items = computed(() => [...(schedule.value?.events ?? []), ...requests.value])
 const conflicts = computed(() => requests.value.filter(request => request.hasConflict).length)
 const publishable = computed(() => {
   if (!schedule.value || scheduleError.value || count.value === undefined) return undefined
 
-  return requests.value.filter(request => !request.hasEventConflict).length
+  return requests.value.filter(request => request.canPublish).length
 })
 
 const { publish, pending, error: publishError, stale, reset } = useBookingPublication()
 const publication = shallowRef<typeof requests.value>()
+const conflictNotice = ref('')
 const notice = refAutoReset('', 4000)
 
 const { save, saving, error: placementError, stale: placementStale, reset: resetPlacement } = useBookingPlacement()
@@ -78,6 +67,7 @@ watch(date, () => {
   resetPlacement()
   resetRejection()
   publication.value = undefined
+  conflictNotice.value = ''
   notice.value = ''
   reset()
 })
@@ -95,7 +85,9 @@ async function savePlacement (placement: BookingSlot) {
   const sheet = editing.value
   if (!sheet) return
 
-  const saved = await save(sheet, placement)
+  const saved = await save(sheet.booking, placement)
+  if (saved) remove([sheet.id])
+
   if (editing.value !== sheet) return
 
   if (saved) {
@@ -107,11 +99,13 @@ async function savePlacement (placement: BookingSlot) {
 }
 
 async function confirmRejection () {
-  const booking = editing.value
-  if (!booking) return
+  const sheet = editing.value
+  if (!sheet) return
 
-  const rejected = await reject(booking)
-  if (editing.value !== booking) return
+  const rejected = await reject(sheet.booking)
+  if (rejected) remove([sheet.id])
+
+  if (editing.value !== sheet) return
 
   if (rejected) {
     editing.value = undefined
@@ -125,20 +119,37 @@ function openPublication () {
   if (!publishable.value || pending.value) return
 
   reset()
+  conflictNotice.value = ''
   notice.value = ''
   publication.value = requests.value
 }
 
-async function confirmPublication (selected: OrganizerBooking[]) {
+async function confirmPublication (ids: string[]) {
   const sheet = publication.value
-  const published = await publish(selected)
+  if (!sheet) return
+
+  const items = sheet.filter(request => ids.includes(request.id)).map(request => request.publicationItem)
+  const published = await publish(items)
+  if (published !== undefined) remove(ids)
   if (sheet !== publication.value) return
 
   if (published !== undefined) {
     publication.value = undefined
     notice.value = `Опубликовано ${formatCount(published, 'мероприятие', 'мероприятия', 'мероприятий')}`
   } else if (stale.value) {
+    conflictNotice.value = count.value === undefined || !schedule.value || scheduleError.value
+      ? 'Не удалось проверить актуальность заявок. Обновите сетку.'
+      : publicationConflict(items)
     publication.value = undefined
+  }
+}
+
+function discardMoves (id?: string) {
+  conflictNotice.value = ''
+  if (id) {
+    remove([id])
+  } else {
+    clear()
   }
 }
 </script>
@@ -149,7 +160,19 @@ async function confirmPublication (selected: OrganizerBooking[]) {
     :counts="counts"
   />
   <div class="review-toolbar">
-    Аудитории
+    <template v-if="moveCount">
+      <span>Локальные переносы · {{ moveCount }}</span>
+      <UiButton
+        variant="ghost"
+        size="small"
+        @click="discardMoves()"
+      >
+        Сбросить изменения
+      </UiButton>
+    </template>
+    <template v-else>
+      Аудитории
+    </template>
   </div>
 
   <UiBanner
@@ -167,9 +190,16 @@ async function confirmPublication (selected: OrganizerBooking[]) {
     @action="refresh()"
   />
   <UiBanner
-    v-if="stale && !publication"
+    v-if="outdatedMove && !pending"
     state="stale"
-    text="Заявки или расписание изменились. Проверьте выбор перед публикацией."
+    :text="`Заявка «${outdatedMove.title}» изменилась или уже рассмотрена.`"
+    action-label="Сбросить перенос"
+    @action="discardMoves(outdatedMove.id)"
+  />
+  <UiBanner
+    v-else-if="conflictNotice"
+    state="stale"
+    :text="conflictNotice"
   />
   <UiBanner
     v-if="(placementStale || rejectionStale) && !editing"
@@ -181,6 +211,8 @@ async function confirmPublication (selected: OrganizerBooking[]) {
     :rooms="schedule?.rooms ?? []"
     :items="items"
     :loading="loading"
+    :can-move="canMove"
+    @move="stage"
     @select="openEvent"
     @edit-booking="openPlacement"
   />
@@ -204,7 +236,8 @@ async function confirmPublication (selected: OrganizerBooking[]) {
   <BookingPlacementSheet
     v-if="editing"
     open
-    :booking="editing"
+    :booking="editing.booking"
+    :placement="editing.publicationItem.placement"
     :rooms="schedule?.rooms ?? []"
     :conflicts="editing.conflicts"
     :saving="saving"
@@ -234,6 +267,7 @@ async function confirmPublication (selected: OrganizerBooking[]) {
 .review-toolbar {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex: none;
   height: 40px;
   padding-inline: var(--space-16-spacing);

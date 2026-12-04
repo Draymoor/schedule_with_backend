@@ -5,7 +5,7 @@ import UiIcon from './UiIcon.vue'
 
 import type { ScheduleEvent, ScheduleGridDraft, ScheduleGridItem } from '../types/schedule.ts'
 
-const props = defineProps<{ item: ScheduleGridItem, compact?: boolean }>()
+const props = defineProps<{ item: ScheduleGridItem, compact?: boolean, movable?: boolean }>()
 const emit = defineEmits<{
   select: [event: ScheduleEvent]
   editBooking: [id: string]
@@ -57,43 +57,51 @@ function selectItem () {
 
 <template>
   <button
-    v-if="request"
     type="button"
-    class="event-card event-card--request"
-    :class="{ 'event-card--conflict': request.hasConflict }"
+    class="event-card"
+    :class="[
+      { 'event-card--request': request, 'event-card--conflict': request?.hasConflict },
+      !request && personalStatus && ['event-card--personal', `event-card--${personalStatus}`],
+    ]"
+    :data-move-id="movable ? item.id : undefined"
     :title="title"
     @click="selectItem"
   >
-    <span class="event-card__request-header">
-      <span class="event-card__time">{{ request.startTime }}–{{ request.endTime }}</span>
+    <template v-if="request">
+      <span class="event-card__request-header">
+        <span class="event-card__time">{{ request.startTime }}–{{ request.endTime }}</span>
+        <UiIcon
+          v-if="request.hasConflict"
+          name="alert-triangle"
+          :size="14"
+        />
+      </span>
+      <span class="event-card__responsible">{{ request.applicantName }}</span>
+      <span class="event-card__title">{{ request.title }}</span>
+    </template>
+
+    <template v-else>
+      <span class="event-card__time">{{ timeLabel }}</span>
+      <span
+        v-if="!personalStatus && 'responsible' in item"
+        class="event-card__responsible"
+      >{{ item.responsible }}</span>
+      <span class="event-card__title">{{ item.title }}</span>
+      <span
+        v-if="personalStatus"
+        class="event-card__status"
+      >{{ bookingLabels[personalStatus] }}</span>
+    </template>
+
+    <span
+      v-if="movable"
+      class="event-card__drag-handle"
+    >
       <UiIcon
-        v-if="request.hasConflict"
-        name="alert-triangle"
-        :size="14"
+        name="grip-vertical"
+        :size="16"
       />
     </span>
-    <span class="event-card__responsible">{{ request.applicantName }}</span>
-    <span class="event-card__title">{{ request.title }}</span>
-  </button>
-
-  <button
-    v-else
-    class="event-card"
-    type="button"
-    :class="personalStatus && ['event-card--personal', `event-card--${personalStatus}`]"
-    :title="title"
-    @click="selectItem"
-  >
-    <span class="event-card__time">{{ timeLabel }}</span>
-    <span
-      v-if="!personalStatus && 'responsible' in item"
-      class="event-card__responsible"
-    >{{ item.responsible }}</span>
-    <span class="event-card__title">{{ item.title }}</span>
-    <span
-      v-if="personalStatus"
-      class="event-card__status"
-    >{{ bookingLabels[personalStatus] }}</span>
   </button>
 </template>
 
@@ -190,5 +198,27 @@ function selectItem () {
 }
 .event-card--request .event-card__title {
   font: var(--typography-caption);
+}
+.event-card[data-move-id] {
+  cursor: grab;
+  user-select: none;
+}
+.event-card__drag-handle {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  .event-card[data-move-id] {
+    padding-inline-end: var(--space-24-spacing);
+  }
+  .event-card__drag-handle {
+    position: absolute;
+    inset-block: 0;
+    right: 0;
+    width: var(--space-24-spacing);
+    display: grid;
+    place-items: center;
+    color: var(--color-text-secondary);
+    touch-action: none;
+  }
 }
 </style>

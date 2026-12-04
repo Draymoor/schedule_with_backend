@@ -12,7 +12,7 @@ import { formatCount } from '../lib/format-count.ts'
 
 import type { OrganizerBooking, ScheduleRoom } from '../types/schedule.ts'
 
-type PublicationBooking = OrganizerBooking & { hasEventConflict: boolean }
+type PublicationBooking = OrganizerBooking & { canPublish: boolean, hasStaleMove: boolean }
 
 const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{
@@ -22,12 +22,12 @@ const props = defineProps<{
   error: string
   unavailable: boolean
 }>()
-const emit = defineEmits<{ confirm: [bookings: OrganizerBooking[]] }>()
+const emit = defineEmits<{ confirm: [ids: string[]] }>()
 
 const excluded = ref(new Set<string>())
-const selected = computed(() => props.bookings.filter(booking => !booking.hasEventConflict && !excluded.value.has(booking.id)))
+const selected = computed(() => props.bookings.filter(booking => booking.canPublish && !excluded.value.has(booking.id)))
 const title = computed(() => `Опубликовать ${formatCount(selected.value.length, 'мероприятие', 'мероприятия', 'мероприятий')}`)
-const ordered = computed(() => [...props.bookings].sort((a, b) => Number(a.hasEventConflict) - Number(b.hasEventConflict)))
+const ordered = computed(() => [...props.bookings].sort((a, b) => Number(b.canPublish) - Number(a.canPublish)))
 
 const overlapMessage = computed(() => {
   const bookings = selected.value
@@ -42,7 +42,7 @@ const overlapMessage = computed(() => {
 const canPublish = computed(() => !props.pending && !props.unavailable && selected.value.length > 0 && !overlapMessage.value)
 
 function toggle (booking: PublicationBooking) {
-  if (props.pending || booking.hasEventConflict) return
+  if (props.pending || !booking.canPublish) return
 
   if (excluded.value.has(booking.id)) {
     excluded.value.delete(booking.id)
@@ -52,7 +52,8 @@ function toggle (booking: PublicationBooking) {
 }
 
 function publicationStatus (booking: PublicationBooking) {
-  if (booking.hasEventConflict) return { value: 'collision' as const, label: 'Пересечение' }
+  if (booking.hasStaleMove) return { value: 'draft' as const, label: 'Заявка изменилась' }
+  if (!booking.canPublish) return { value: 'collision' as const, label: 'Пересечение' }
   if (excluded.value.has(booking.id)) return { value: 'draft' as const, label: 'Не будет размещена' }
   return { value: 'confirmed' as const, label: 'Будет размещена' }
 }
@@ -70,7 +71,7 @@ function togglePublicationLabel (booking: OrganizerBooking) {
 function publish () {
   if (!canPublish.value) return
 
-  emit('confirm', selected.value)
+  emit('confirm', selected.value.map(booking => booking.id))
 }
 </script>
 
@@ -99,7 +100,7 @@ function publish () {
         </div>
 
         <UiIconButton
-          v-if="!booking.hasEventConflict"
+          v-if="booking.canPublish"
           :icon="excluded.has(booking.id) ? 'plus' : 'x'"
           :label="togglePublicationLabel(booking)"
           variant="plain"

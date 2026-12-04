@@ -3,6 +3,7 @@ import { defineStore, storeToRefs } from 'pinia'
 import { mutationOptions, useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { useConnectionStore } from './connection.ts'
+import { useOrganizerMovesStore } from './organizer-moves.ts'
 import { requestJson } from '../api.ts'
 
 import type { LoginCredentials, SessionResponse } from '../types/session.ts'
@@ -43,8 +44,13 @@ export const useSessionStore = defineStore('session', () => {
     })
   }
 
-  function logout (signal: AbortSignal) {
-    return requestJson<SessionResponse>('/logout', { method: 'POST', signal, onNetworkError: markOffline })
+  async function logout (signal: AbortSignal) {
+    const organizer = session.data.value?.user
+    const moves = useOrganizerMovesStore()
+    const result = await requestJson<SessionResponse>('/logout', { method: 'POST', signal, onNetworkError: markOffline })
+
+    if (organizer?.role === 'organizer' && !result.user) moves.clear(organizer.id)
+    return result
   }
 
   function sessionMutationOptions<TVariables = void> (

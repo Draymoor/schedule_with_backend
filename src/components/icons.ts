@@ -1,6 +1,7 @@
 import {
   TriangleAlert,
   MoveLeft,
+  GripVertical,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -25,6 +26,7 @@ import {
 export const icons = {
   'alert-triangle': TriangleAlert,
   'move-left': MoveLeft,
+  'grip-vertical': GripVertical,
   'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight,
   'chevron-down': ChevronDown,

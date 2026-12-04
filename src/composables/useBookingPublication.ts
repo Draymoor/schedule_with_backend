@@ -5,11 +5,12 @@ import { ApiError, requestJson } from '../api.ts'
 import { weekStart } from '../lib/calendar.ts'
 import { useSessionStore } from '../stores/session.ts'
 
-import type { BookingPublicationInput, BookingPublicationResult, OrganizerBooking } from '../types/schedule.ts'
+import type { BookingPublicationInput, BookingPublicationResult } from '../types/schedule.ts'
 
 export function useBookingPublication () {
   const client = useQueryClient()
   const session = useSessionStore()
+  let lastRequest: BookingPublicationInput | undefined
 
   async function refreshPublication (input: BookingPublicationInput) {
     const week = weekStart(input.items[0]!.placement.date)
@@ -36,21 +37,16 @@ export function useBookingPublication () {
     },
   })
 
-  async function publish (bookings: OrganizerBooking[]) {
-    if (!bookings.length || mutation.isPending.value || session.user?.role !== 'organizer') return
+  async function publish (items: BookingPublicationInput['items']) {
+    if (!items.length || mutation.isPending.value || session.user?.role !== 'organizer') return
 
-    const items = bookings.map(({ id, title, date, roomId, startTime, endTime }) => {
-      const placement = { date, roomId, startTime, endTime }
-      return { id, original: { title, ...placement }, placement }
-    })
-
-    const previous = mutation.variables.value
-    const requestId = previous && JSON.stringify(previous.items) === JSON.stringify(items)
-      ? previous.requestId
-      : crypto.randomUUID()
+    if (!lastRequest || JSON.stringify(lastRequest.items) !== JSON.stringify(items)) {
+      lastRequest = { requestId: crypto.randomUUID(), items }
+    }
 
     try {
-      const result = await mutation.mutateAsync({ requestId, items })
+      const result = await mutation.mutateAsync(lastRequest)
+      lastRequest = undefined
       return result.publishedCount
     } catch {
       return undefined

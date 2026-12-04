@@ -15,6 +15,7 @@ import type { BookingSlot, OrganizerBooking, ScheduleEvent, ScheduleRoom } from 
 const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{
   booking: OrganizerBooking
+  placement: BookingSlot
   rooms: ScheduleRoom[]
   conflicts: (ScheduleEvent | OrganizerBooking)[]
   saving: boolean
@@ -26,7 +27,7 @@ const emit = defineEmits<{ save: [placement: BookingSlot], startRejection: [], r
 
 const formId = useId()
 const { title, date, roomId, startTime, endTime } = props.booking
-const form = ref({ title, date, roomId, startTime, endTime })
+const form = ref({ title, ...props.placement })
 const validation = computed(() => bookingEditSchema.safeParse(form.value))
 
 const confirmingRejection = ref(false)
@@ -65,7 +66,7 @@ function save () {
       v-if="conflicts.length"
       class="placement-conflict"
     >
-      <h3>Пересечения в исходном интервале</h3>
+      <h3>Пересечения при открытии заявки</h3>
       <ul>
         <li
           v-for="item in conflicts"

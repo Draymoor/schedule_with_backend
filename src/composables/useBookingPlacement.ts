@@ -2,14 +2,11 @@ import { computed } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 
 import { ApiError, requestJson } from '../api.ts'
+import { slotFields } from '../lib/booking-form.ts'
 import { weekStart } from '../lib/calendar.ts'
 import { useSessionStore } from '../stores/session.ts'
 
 import type { BookingPlacementInput, BookingSlot, OrganizerBooking } from '../types/schedule.ts'
-
-function slotFields ({ date, roomId, startTime, endTime }: BookingSlot) {
-  return { date, roomId, startTime, endTime }
-}
 
 function isStale (error: unknown) {
   return error instanceof ApiError && (error.status === 404 || error.status === 409)

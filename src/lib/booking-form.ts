@@ -6,6 +6,10 @@ import type { BookingSlot } from '../types/schedule.ts'
 
 const clockTime = z.iso.time({ precision: -1, error: 'Введите время от 00:00 до 23:59' })
 
+export function slotFields ({ date, roomId, startTime, endTime }: BookingSlot) {
+  return { date, roomId, startTime, endTime }
+}
+
 export function slotsOverlap (left: BookingSlot, right: BookingSlot) {
   return left.date === right.date && left.roomId === right.roomId &&
     left.startTime < right.endTime && right.startTime < left.endTime
