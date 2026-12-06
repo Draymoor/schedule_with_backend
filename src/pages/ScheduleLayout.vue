@@ -17,10 +17,13 @@ import { MOSCOW } from '../lib/calendar.ts'
 
 const route = useRoute()
 const router = useRouter()
-const { date, schedule, offline, savedAt, selectedEvent } = provideScheduleLayout()
+const { date, schedule, offline, savedAt, selectedEvent, exporting } = provideScheduleLayout()
 
 const session = useSessionStore()
 const { user, loading, pending, error, logoutError } = storeToRefs(session)
+const canExport = computed(() => route.name === 'schedule' && !!user.value && !offline.value)
+watch([() => route.name, () => user.value?.id], () => { exporting.value = false })
+
 const { retry } = useConnectionStore()
 const offlineText = computed(() => savedAt.value
   ? `Офлайн · Сохранено ${DateTime.fromMillis(savedAt.value, { zone: MOSCOW }).toFormat('dd.MM, HH:mm')}`
@@ -52,6 +55,9 @@ watch([() => route.name, date], () => { selectedEvent.value = undefined })
       :loading="loading"
       :pending="pending"
       :offline="offline"
+      :can-export="canExport"
+      :exporting="exporting"
+      @toggle-export="exporting = !exporting"
       @login="router.push({ name: 'login' })"
       @logout="session.logout()"
     />

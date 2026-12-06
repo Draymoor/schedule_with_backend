@@ -13,6 +13,7 @@ import type { BookingSlot, ScheduleEvent, ScheduleGridDraft, ScheduleGridItem, S
 const props = defineProps<{
   rooms: ScheduleRoom[]
   items: ScheduleGridItem[]
+  selectedIds?: ReadonlySet<string>
   loading?: boolean
   canMove?: (item: ScheduleGridItem) => boolean
 }>()
@@ -178,6 +179,7 @@ function cardStyle (
             v-for="{ item, lane } in group.cards"
             :key="`${'status' in item ? item.status : 'event'}:${item.id}`"
             :item="item"
+            :selected="selectedIds?.has(item.id)"
             :movable="canMove?.(item)"
             :compact="group.laneEnds.length > 1"
             :style="cardStyle(item, lane, group.laneEnds.length)"

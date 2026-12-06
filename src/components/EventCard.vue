@@ -5,7 +5,12 @@ import UiIcon from './UiIcon.vue'
 
 import type { ScheduleEvent, ScheduleGridDraft, ScheduleGridItem } from '../types/schedule.ts'
 
-const props = defineProps<{ item: ScheduleGridItem, compact?: boolean, movable?: boolean }>()
+const props = withDefaults(defineProps<{
+  item: ScheduleGridItem
+  compact?: boolean
+  movable?: boolean
+  selected?: boolean
+}>(), { selected: undefined })
 const emit = defineEmits<{
   select: [event: ScheduleEvent]
   editBooking: [id: string]
@@ -23,7 +28,7 @@ const hasConflict = computed(() => 'hasConflict' in props.item && props.item.has
 const personalStatus = computed(() => {
   const item = props.item
   if ('status' in item) return item.status
-  return item.isMine ? 'confirmed' : null
+  return item.isMine && props.selected === undefined ? 'confirmed' : null
 })
 
 const title = computed(() => {
@@ -64,14 +69,25 @@ function selectItem () {
       { 'event-card--request': request, 'event-card--conflict': hasConflict },
       !request && personalStatus && ['event-card--personal', `event-card--${personalStatus}`],
     ]"
+    :data-selected="selected"
     :data-move-id="movable ? item.id : undefined"
     :title="title"
     @click="selectItem"
   >
     <span class="event-card__header">
       <span class="event-card__time">{{ timeLabel }}</span>
+      <span
+        v-if="selected !== undefined"
+        class="event-card__checkbox"
+      >
+        <UiIcon
+          v-if="selected"
+          name="check"
+          :size="10"
+        />
+      </span>
       <UiIcon
-        v-if="hasConflict"
+        v-else-if="hasConflict"
         name="alert-triangle"
         :size="14"
       />
@@ -204,6 +220,31 @@ function selectItem () {
 }
 .event-card--request .event-card__title {
   font: var(--typography-caption);
+}
+.event-card[data-selected] {
+  gap: 0;
+  padding: var(--space-4-spacing);
+}
+.event-card[data-selected] .event-card__title {
+  font: var(--typography-caption);
+}
+.event-card__checkbox {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-4);
+  background: var(--color-surface);
+}
+.event-card[data-selected="true"],
+.event-card[data-selected="true"] .event-card__checkbox {
+  border-color: var(--color-accent);
+}
+.event-card[data-selected="true"] .event-card__checkbox {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
 }
 .event-card[data-move-id] {
   cursor: grab;

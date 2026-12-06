@@ -9,6 +9,8 @@ import {
   DropdownMenuSeparator,
 } from 'reka-ui'
 
+import UiIconButton from './UiIconButton.vue'
+
 import type { User } from '../types/session.ts'
 
 const props = defineProps<{
@@ -16,8 +18,10 @@ const props = defineProps<{
   loading?: boolean
   pending?: boolean
   offline?: boolean
+  canExport?: boolean
+  exporting?: boolean
 }>()
-defineEmits<{ login: []; logout: [] }>()
+defineEmits<{ login: []; logout: []; toggleExport: [] }>()
 const roles = {
   user: 'Пользователь',
   organizer: 'Организатор',
@@ -30,12 +34,22 @@ const initial = computed(
 
 <template>
   <header class="app-header">
-    <h1>Хронограф</h1>
+    <h1>{{ exporting ? 'Экспорт' : 'Хронограф' }}</h1>
     <span
       v-if="loading"
       class="app-header__placeholder"
     />
     <template v-else-if="user">
+      <UiIconButton
+        v-if="canExport"
+        icon="download"
+        variant="accent"
+        :label="exporting ? 'Выйти из режима экспорта' : 'Экспорт в календарь'"
+        :active="exporting"
+        :disabled="pending"
+        @click="$emit('toggleExport')"
+      />
+
       <DropdownMenuRoot>
         <DropdownMenuTrigger as-child>
           <button

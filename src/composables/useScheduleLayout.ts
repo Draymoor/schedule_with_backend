@@ -12,12 +12,13 @@ const [provideScheduleLayout, injectScheduleLayout] = createInjectionState(() =>
   const search = ref('')
   const roomId = ref('')
   const selectedEvent = shallowRef<ScheduleEvent>()
+  const exporting = ref(false)
 
   function openEvent (event: ScheduleEvent) {
     selectedEvent.value = event
   }
 
-  return { date, ...schedule, search, roomId, selectedEvent, openEvent }
+  return { date, ...schedule, search, roomId, selectedEvent, openEvent, exporting }
 })
 
 export { provideScheduleLayout }

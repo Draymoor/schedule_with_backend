@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 
@@ -9,11 +9,14 @@ import OrganizerScheduleMenu from '../components/OrganizerScheduleMenu.vue'
 import { UiFilterChip, UiEmptyState, UiSheet, UiField, UiButton, UiBanner, UiFab } from '../components/index.ts'
 
 import { useScheduleLayout } from '../composables/useScheduleLayout.ts'
+import { useCalendarSelection } from '../composables/useCalendarSelection.ts'
 import { useMyBookings } from '../composables/useMyBookings.ts'
 import { useSessionStore } from '../stores/session.ts'
 import { today } from '../lib/calendar.ts'
 
-import type { ScheduleGridDraft } from '../types/schedule.ts'
+import type { ScheduleEvent, ScheduleGridDraft } from '../types/schedule.ts'
+
+const CalendarExportSheet = defineAsyncComponent(() => import('../components/CalendarExportSheet.vue'))
 
 const router = useRouter()
 const route = useRoute()
@@ -33,7 +36,25 @@ const {
   search,
   roomId,
   openEvent,
+  exporting,
 } = useScheduleLayout()
+
+const { events: exportEvents, rooms: exportRooms, selectedIds, toggle, clear } = useCalendarSelection()
+const exportOpen = ref(false)
+watch(exporting, active => {
+  if (active) return
+
+  exportOpen.value = false
+  clear()
+})
+
+function selectEvent (event: ScheduleEvent) {
+  if (exporting.value) {
+    toggle(event)
+  } else {
+    openEvent(event)
+  }
+}
 
 const {
   items: bookingItems,
@@ -56,7 +77,8 @@ const visibleItems = computed(() => {
   if (!day) return []
 
   const query = search.value.trim().toLocaleLowerCase('ru')
-  return [...day.events, ...bookingItems.value].filter(item => {
+  const items = exporting.value ? day.events : [...day.events, ...bookingItems.value]
+  return items.filter(item => {
     if (roomId.value && item.roomId !== roomId.value) return false
     const text = 'responsible' in item ? `${item.title} ${item.responsible}` : item.title
     return text.toLocaleLowerCase('ru').includes(query)
@@ -64,7 +86,7 @@ const visibleItems = computed(() => {
 })
 const gridLoading = computed(() => scheduleLoading.value && !schedule.value && !sessionError.value)
 const scheduleEmpty = computed(() => {
-  if (!schedule.value || bookingsLoading.value || bookingsError.value) return false
+  if (!schedule.value || (!exporting.value && (bookingsLoading.value || bookingsError.value))) return false
 
   return visibleItems.value.length === 0
 })
@@ -90,7 +112,7 @@ function openOrganizerPage (name: 'booking-review' | 'event-management') {
 <template>
   <WeekNavigation v-model="selectedDate" />
   <UiBanner
-    v-if="bookingsError"
+    v-if="bookingsError && !exporting"
     state="error"
     text="Не удалось загрузить личные бронирования"
     action-label="Повторить"
@@ -98,8 +120,12 @@ function openOrganizerPage (name: 'booking-review' | 'event-management') {
   />
   <div class="schedule-toolbar">
     <span>Аудитории</span>
-    <span class="schedule-toolbar__note">Пример расписания</span>
+    <span
+      v-if="!exporting"
+      class="schedule-toolbar__note"
+    >Пример расписания</span>
     <UiFilterChip
+      v-if="!exporting || filterCount"
       label="Фильтры"
       :count="filterCount"
       :selected="filterCount > 0"
@@ -114,7 +140,8 @@ function openOrganizerPage (name: 'booking-review' | 'event-management') {
       :rooms="visibleRooms"
       :items="visibleItems"
       :loading="gridLoading"
-      @select="openEvent"
+      :selected-ids="exporting ? selectedIds : undefined"
+      @select="selectEvent"
       @edit-booking="router.push({ name: 'booking-edit', params: { id: $event } })"
       @edit-draft="openDraft"
     />
@@ -167,19 +194,36 @@ function openOrganizerPage (name: 'booking-review' | 'event-management') {
 
   <template v-if="user && !offline">
     <UiFab
-      v-if="user.role === 'user' && !scheduleLoading"
+      v-if="exporting"
+      class="schedule-fab"
+      icon="download"
+      label="Экспорт в календарь"
+      :count="exportEvents.length"
+      :disabled="!exportEvents.length"
+      @click="exportOpen = true"
+    />
+    <UiFab
+      v-else-if="user.role === 'user' && !scheduleLoading"
       class="schedule-fab"
       label="Мои заявки"
       @click="router.push({ name: 'my-bookings', query: { entry: 'fab' } })"
     />
     <OrganizerScheduleMenu
-      v-else-if="user.role === 'organizer' && !sessionPending"
-      v-show="!scheduleLoading"
+      v-if="user.role === 'organizer' && !sessionPending"
+      v-show="!scheduleLoading && !exporting"
       class="schedule-fab"
       @review="openOrganizerPage('booking-review')"
       @manage="openOrganizerPage('event-management')"
     />
   </template>
+
+  <CalendarExportSheet
+    v-if="exporting && exportOpen"
+    v-model:open="exportOpen"
+    :events="exportEvents"
+    :rooms="exportRooms"
+    @downloaded="exporting = false"
+  />
 
   <UiSheet
     v-model:open="filtersOpen"
