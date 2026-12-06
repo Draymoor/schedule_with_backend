@@ -6,8 +6,7 @@ import { login, publicationItem, startServer } from './test-utils.ts'
 import { weekStart } from '../src/lib/calendar.ts'
 
 import type {
-  BookingBatchResult, BookingEditResponse, BookingPublicationInput,
-  OrganizerBooking, ScheduleResponse,
+  BookingBatchResult, BookingEditResponse, OrganizerBooking, PlacementBatchInput, ScheduleResponse,
 } from '../src/types/schedule.ts'
 
 const route = '/api/organizer/bookings/publish'
@@ -18,7 +17,7 @@ const study = publicationItem(allBookings.find(booking => booking.id === 'study-
 const presentation = publicationItem(allBookings.find(booking => booking.id === 'presentation')!)
 const nextDay = publicationItem(allBookings.find(booking => booking.id === 'late-project')!)
 const movedStudy = { ...study, placement: { ...study.placement, roomId: 'b201', startTime: '22:30', endTime: '24:00' } }
-const input: BookingPublicationInput = { requestId: 'publish-test', items: [movedStudy, presentation] }
+const input: PlacementBatchInput = { requestId: 'publish-test', items: [movedStudy, presentation] }
 const request = { method: 'POST', url: route, payload: input } as const
 
 async function readState (server: ReturnType<typeof startServer>, cookies: Awaited<ReturnType<typeof login>>) {

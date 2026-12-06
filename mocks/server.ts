@@ -10,8 +10,8 @@ import { localDate, weekStart } from '../src/lib/calendar.ts'
 
 import type {
   BookingBatchInput, BookingBatchResult, BookingEditInput, BookingEditResponse,
-  BookingPlacementInput, BookingPublicationInput, BookingPublicationResult, BookingSlot,
-  EventEditInput, MyBookingsResponse, OrganizerBooking, ScheduleBooking, ScheduleEvent, ScheduleResponse,
+  BookingPlacementInput, BookingPublicationResult, BookingSlot, EventEditInput, EventMoveResult,
+  MyBookingsResponse, OrganizerBooking, PlacementBatchInput, ScheduleBooking, ScheduleEvent, ScheduleResponse,
 } from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
 
@@ -51,12 +51,15 @@ const placementSchema = z.object({
   placement: bookingSlotSchema.safeExtend({ roomId }),
 })
 
-const publicationSchema = z.object({
-  requestId: z.string().trim().min(1, 'Укажите идентификатор запроса'),
-  items: z.array(placementSchema.extend({
-    id: z.string().trim().min(1, 'Укажите идентификатор заявки'),
-  })).min(1, 'Укажите хотя бы одну заявку'),
-})
+function placementBatchSchema (missingId: string, emptyBatch: string) {
+  return z.object({
+    requestId: z.string().trim().min(1, 'Укажите идентификатор запроса'),
+    items: z.array(placementSchema.extend({ id: z.string().trim().min(1, missingId) })).min(1, emptyBatch),
+  })
+}
+
+const publicationSchema = placementBatchSchema('Укажите идентификатор заявки', 'Укажите хотя бы одну заявку')
+const eventMoveSchema = placementBatchSchema('Укажите идентификатор мероприятия', 'Укажите хотя бы одно мероприятие')
 const editableFields = bookingSchema.keyof().options
 
 function fieldsChanged (current: BookingEditInput, original: BookingEditInput) {
@@ -74,7 +77,8 @@ export function createMockServer (options: FastifyServerOptions = {}) {
   const users = structuredClone(demoUsers).map(user => ({
     ...user,
     submissions: new Map<string, { input: BookingBatchInput; result: BookingBatchResult }>(),
-    publications: new Map<string, BookingPublicationInput>(),
+    publications: new Map<string, PlacementBatchInput>(),
+    eventMoves: new Map<string, PlacementBatchInput>(),
   }))
 
   server.register(cookie)
@@ -103,6 +107,12 @@ export function createMockServer (options: FastifyServerOptions = {}) {
   function findEventBooking (event: ScheduleEvent) {
     const owner = users.find(user => user.id === event.ownerId)
     return owner?.bookings.find(item => item.eventId === event.id && item.status === 'confirmed')
+  }
+
+  function updateEvent (event: ScheduleEvent, changes: BookingSlot & { title?: string }) {
+    const booking = findEventBooking(event)
+    if (booking) Object.assign(booking, changes)
+    return Object.assign(event, changes)
   }
 
   function findOwnBooking (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
@@ -181,9 +191,50 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       return reply.code(409).send({ message: 'Время пересекается с другим мероприятием в этой аудитории' })
     }
 
-    const booking = findEventBooking(event)
-    if (booking) Object.assign(booking, changes)
-    return Object.assign(event, changes)
+    return updateEvent(event, changes)
+  })
+
+  server.post<{
+    Body: PlacementBatchInput
+    Reply: { 200: EventMoveResult } & Record<400 | 401 | 403 | 404 | 409, { message: string }>
+  }>('/api/organizer/events/move', { onRequest: requireOrganizer }, async (request, reply) => {
+    const validation = eventMoveSchema.safeParse(request.body)
+    if (!validation.success) return reply.code(400).send({ message: validation.error.issues[0]!.message })
+
+    const { requestId, items } = validation.data
+    const organizer = currentUser(request)
+    if (!organizer) return reply.code(401).send({ message: 'Для переноса мероприятий нужно войти' })
+
+    const previous = organizer.eventMoves.get(requestId)
+    if (previous) {
+      if (isDeepStrictEqual(previous, validation.data)) return { movedCount: previous.items.length }
+      return reply.code(409).send({ message: 'Этот идентификатор уже использован для другого переноса' })
+    }
+
+    const movingIds = new Set(items.map(item => item.id))
+    if (movingIds.size !== items.length) return reply.code(400).send({ message: 'Мероприятие указано несколько раз' })
+
+    const occupied = events.filter(event => !movingIds.has(event.id))
+    const moves: { event: ScheduleEvent; placement: BookingSlot }[] = []
+    for (const { id, original, placement } of items) {
+      const event = events.find(event => event.id === id)
+      if (!event) return reply.code(404).send({ message: `Мероприятие «${original.title}» не найдено` })
+      if (fieldsChanged(event, original)) {
+        return reply.code(409).send({ message: `Мероприятие «${original.title}» изменилось. Обновите расписание.` })
+      }
+
+      const conflict = occupied.find(other => slotsOverlap(other, placement))
+      if (conflict) {
+        return reply.code(409).send({ message: `Новое время «${event.title}» пересекается с мероприятием «${conflict.title}»` })
+      }
+
+      occupied.push({ ...event, ...placement })
+      moves.push({ event, placement })
+    }
+
+    for (const { event, placement } of moves) updateEvent(event, placement)
+    organizer.eventMoves.set(requestId, validation.data)
+    return { movedCount: moves.length }
   })
 
   server.post<{
@@ -290,7 +341,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
   })
 
   server.post<{
-    Body: BookingPublicationInput
+    Body: PlacementBatchInput
     Reply: { 200: BookingPublicationResult } & Record<400 | 401 | 403 | 409, { message: string }>
   }>('/api/organizer/bookings/publish', { onRequest: requireOrganizer }, async (request, reply) => {
     const validation = publicationSchema.safeParse(request.body)

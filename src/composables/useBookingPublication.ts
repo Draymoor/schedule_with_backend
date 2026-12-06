@@ -5,14 +5,14 @@ import { ApiError, requestJson } from '../api.ts'
 import { weekStart } from '../lib/calendar.ts'
 import { useSessionStore } from '../stores/session.ts'
 
-import type { BookingPublicationInput, BookingPublicationResult } from '../types/schedule.ts'
+import type { BookingPublicationResult, PlacementBatchInput } from '../types/schedule.ts'
 
 export function useBookingPublication () {
   const client = useQueryClient()
   const session = useSessionStore()
-  let lastRequest: BookingPublicationInput | undefined
+  let lastRequest: PlacementBatchInput | undefined
 
-  async function refreshPublication (input: BookingPublicationInput) {
+  async function refreshPublication (input: PlacementBatchInput) {
     const week = weekStart(input.items[0]!.placement.date)
     await Promise.all([
       client.invalidateQueries({ queryKey: ['schedule', week], exact: true, refetchType: 'all' }),
@@ -24,7 +24,7 @@ export function useBookingPublication () {
   }
 
   const mutation = useMutation({
-    mutationFn: (input: BookingPublicationInput) =>
+    mutationFn: (input: PlacementBatchInput) =>
       requestJson<BookingPublicationResult>('/organizer/bookings/publish', { method: 'POST', json: input }),
     networkMode: 'always',
     retry: false,
@@ -37,7 +37,7 @@ export function useBookingPublication () {
     },
   })
 
-  async function publish (items: BookingPublicationInput['items']) {
+  async function publish (items: PlacementBatchInput['items']) {
     if (!items.length || mutation.isPending.value || session.user?.role !== 'organizer') return
 
     if (!lastRequest || JSON.stringify(lastRequest.items) !== JSON.stringify(items)) {

@@ -48,9 +48,13 @@ export interface BookingPlacementInput {
   placement: BookingSlot
 }
 
-export interface BookingPublicationInput {
+export interface PlacementBatchInput {
   requestId: string
   items: (BookingPlacementInput & { id: string })[]
+}
+
+export interface EventMoveResult {
+  movedCount: number
 }
 
 export interface BookingPublicationResult {

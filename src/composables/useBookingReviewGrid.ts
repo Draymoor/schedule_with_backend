@@ -6,7 +6,7 @@ import { useOrganizerMovesStore } from '../stores/organizer-moves.ts'
 import { useSessionStore } from '../stores/session.ts'
 
 import type {
-  BookingEditInput, BookingPublicationInput, BookingSlot, OrganizerBooking, ScheduleDay, ScheduleGridItem,
+  BookingEditInput, BookingSlot, OrganizerBooking, PlacementBatchInput, ScheduleDay, ScheduleGridItem,
 } from '../types/schedule.ts'
 
 const editableFields = bookingEditSchema.keyof().options
@@ -74,7 +74,7 @@ export function useBookingReviewGrid (
     store.clear(ownerId)
   }
 
-  function publicationConflict (items: BookingPublicationInput['items']) {
+  function publicationConflict (items: PlacementBatchInput['items']) {
     for (const { id, original, placement } of items) {
       const booking = bookings.value.find(booking => booking.id === id)
       if (!matchesOriginal(booking, original)) return `Заявка «${original.title}» изменилась или уже рассмотрена.`
