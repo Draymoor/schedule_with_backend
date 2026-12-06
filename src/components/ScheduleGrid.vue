@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, useTemplateRef } from 'vue'
+import { computed, onUpdated, useTemplateRef, watch } from 'vue'
 
 import EventCard from './EventCard.vue'
 import UiSkeleton from './UiSkeleton.vue'
@@ -35,6 +35,19 @@ const contentHeight = computed(() => (endHour - startHour.value) * hourHeight + 
 const hours = computed(() => Array.from({ length: endHour - startHour.value + 1 }, (_, index) => startHour.value + index))
 
 const grid = useTemplateRef('grid')
+
+let pendingScrollTop: number | undefined
+watch(startHour, (hour, previous) => {
+  const top = grid.value?.scrollTop
+  if (top) pendingScrollTop = top + (previous - hour) * hourHeight
+})
+onUpdated(() => {
+  if (pendingScrollTop === undefined || !grid.value) return
+
+  grid.value.scrollTop = pendingScrollTop
+  pendingScrollTop = undefined
+})
+
 const { preview, updatePreview, suppressDragClick } = useScheduleDrag(grid, {
   hourHeight,
   firstMinute: () => startHour.value * 60,

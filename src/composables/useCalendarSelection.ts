@@ -34,9 +34,5 @@ export function useCalendarSelection () {
     }
   }
 
-  function clear () {
-    selectedWeeks.clear()
-  }
-
-  return { events, rooms, selectedIds, toggle, clear }
+  return { events, rooms, selectedIds, toggle }
 }
