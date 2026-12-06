@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query'
 
 import { scheduleQueryOptions } from './useSchedule.ts'
 import { ApiError, requestJson } from '../api.ts'
-import { bookingEditSchema } from '../lib/booking-form.ts'
+import { matchesOriginal } from '../lib/booking-form.ts'
 import { weekStart } from '../lib/calendar.ts'
 import { saveCachedWeek } from '../lib/schedule-cache.ts'
 import { useConnectionStore } from '../stores/connection.ts'
@@ -98,7 +98,7 @@ export function useEventEditor () {
     if (state?.status !== 'success') return
 
     const event = state.data?.events.find(event => event.id === original.id)
-    if (!event || bookingEditSchema.keyof().options.some(key => event[key] !== original[key])) return 'stale'
+    if (!matchesOriginal(event, original)) return 'stale'
     return 'overlap'
   })
   const stale = computed(() => {

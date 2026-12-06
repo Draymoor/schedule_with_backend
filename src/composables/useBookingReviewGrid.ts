@@ -1,19 +1,13 @@
 import { computed, type Ref } from 'vue'
 
-import { bookingEditSchema, slotFields, slotsOverlap } from '../lib/booking-form.ts'
+import { matchesOriginal, slotFields, slotsOverlap } from '../lib/booking-form.ts'
 import { withTimeMinutes } from '../lib/calendar.ts'
 import { useOrganizerMovesStore } from '../stores/organizer-moves.ts'
 import { useSessionStore } from '../stores/session.ts'
 
 import type {
-  BookingEditInput, BookingSlot, OrganizerBooking, PlacementBatchInput, ScheduleDay, ScheduleGridItem,
+  BookingSlot, OrganizerBooking, PlacementBatchInput, ScheduleDay, ScheduleGridItem,
 } from '../types/schedule.ts'
-
-const editableFields = bookingEditSchema.keyof().options
-
-function matchesOriginal (booking: OrganizerBooking | undefined, original: BookingEditInput) {
-  return booking && editableFields.every(key => booking[key] === original[key])
-}
 
 export function useBookingReviewGrid (
   date: Ref<string>,
@@ -22,7 +16,7 @@ export function useBookingReviewGrid (
 ) {
   const ownerId = useSessionStore().user!.id
   const store = useOrganizerMovesStore()
-  const moves = computed(() => store.list(ownerId))
+  const moves = computed(() => store.state(ownerId, 'review').moves)
   const moveCount = computed(() => Object.keys(moves.value).length)
   const outdated = computed(() => {
     const result = []
@@ -63,15 +57,15 @@ export function useBookingReviewGrid (
   }
 
   function stage (item: ScheduleGridItem, placement: BookingSlot) {
-    if ('applicantName' in item && item.date === date.value) store.stage(ownerId, item, placement)
+    if ('applicantName' in item && item.date === date.value) store.stage(ownerId, 'review', item, placement)
   }
 
   function remove (ids: string[]) {
-    store.remove(ownerId, ids)
+    store.remove(ownerId, 'review', ids)
   }
 
   function clear () {
-    store.clear(ownerId)
+    store.clear(ownerId, 'review')
   }
 
   function publicationConflict (items: PlacementBatchInput['items']) {

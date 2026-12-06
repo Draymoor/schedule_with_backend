@@ -5,12 +5,14 @@ import { useRoute, useRouter } from 'vue-router'
 import EventDetails from '../components/EventDetails.vue'
 import EventEditSheet from '../components/EventEditSheet.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
+import UiActionBar from '../components/UiActionBar.vue'
 import UiBanner from '../components/UiBanner.vue'
 import UiButton from '../components/UiButton.vue'
 import UiModal from '../components/UiModal.vue'
 import WeekNavigation from '../components/WeekNavigation.vue'
 
 import { useEventEditor } from '../composables/useEventEditor.ts'
+import { useEventManagementGrid } from '../composables/useEventManagementGrid.ts'
 import { useScheduleLayout } from '../composables/useScheduleLayout.ts'
 import { fullDate, localDate } from '../lib/calendar.ts'
 
@@ -21,14 +23,26 @@ const router = useRouter()
 const { date, schedule, loading, error: scheduleError, refresh } = useScheduleLayout()
 const dayLabel = computed(() => localDate(date.value).toFormat('d MMMM'))
 
+const {
+  items, moveCount, outdated, firstConflict, canMove, stage, remove, clear, originalEvent,
+  apply, applying, applyError, canApply,
+} = useEventManagementGrid(date, schedule)
+const outdatedMove = computed(() => outdated.value[0])
+
 const { save, cancel, pending, error, stale, reset } = useEventEditor()
-const selected = shallowRef<ScheduleEvent>()
+const selected = shallowRef<{ event: ScheduleEvent, original: ScheduleEvent }>()
 const view = ref<'details' | 'edit' | 'cancel'>('details')
-const selectedRoom = computed(() => schedule.value?.rooms.find(room => room.id === selected.value?.roomId))
+
+function roomName (event: ScheduleEvent) {
+  return schedule.value?.rooms.find(room => room.id === event.roomId)?.name ?? event.roomId
+}
 
 function openEvent (event: ScheduleEvent) {
+  const original = originalEvent(event.id)
+  if (!original || applying.value) return
+
   reset()
-  selected.value = event
+  selected.value = { event, original }
 }
 
 function closeEvent () {
@@ -50,11 +64,12 @@ watch(date, () => {
 onScopeDispose(closeEvent)
 
 async function saveChanges (changes: BookingEditInput) {
-  const original = selected.value
-  if (!original) return
+  const selection = selected.value
+  if (!selection) return
 
-  const saved = await save(original, changes)
-  if (selected.value !== original) return
+  const saved = await save(selection.original, changes)
+  if (saved) remove([selection.original.id])
+  if (selected.value !== selection) return
 
   if (saved) {
     closeEvent()
@@ -65,11 +80,12 @@ async function saveChanges (changes: BookingEditInput) {
 }
 
 async function confirmCancellation () {
-  const original = selected.value
-  if (!original) return
+  const selection = selected.value
+  if (!selection) return
 
-  const cancelled = await cancel(original)
-  if (selected.value !== original) return
+  const cancelled = await cancel(selection.original)
+  if (cancelled) remove([selection.original.id])
+  if (selected.value !== selection) return
 
   if (cancelled || stale.value) closeEvent()
 }
@@ -100,18 +116,63 @@ async function confirmCancellation () {
     state="stale"
     :text="error.message"
   />
+  <template v-if="moveCount && !applying">
+    <UiBanner
+      v-if="outdatedMove"
+      state="stale"
+      :text="`${fullDate(outdatedMove.date)} · Мероприятие «${outdatedMove.title}» изменилось или уже отменено.`"
+      action-label="Сбросить перенос"
+      @action="remove([outdatedMove.id])"
+    />
+    <UiBanner
+      v-else-if="firstConflict"
+      state="stale"
+      :text="`${fullDate(firstConflict.date)} · «${firstConflict.title}» пересекается с «${firstConflict.otherTitle}».`"
+      :action-label="firstConflict.date === date ? '' : 'Открыть день'"
+      @action="date = firstConflict.date"
+    />
+    <UiBanner
+      v-else-if="applyError"
+      state="error"
+      :text="applyError.message"
+    />
+  </template>
+
   <ScheduleGrid
     :rooms="schedule?.rooms ?? []"
-    :items="schedule?.events ?? []"
+    :items="items"
     :loading="loading"
+    :can-move="canMove"
     @select="openEvent"
+    @move="stage"
   />
+
+  <UiActionBar
+    v-if="moveCount"
+    class="management-actions"
+  >
+    <UiButton
+      class="management-actions__reset"
+      variant="secondary"
+      :disabled="applying"
+      @click="clear"
+    >
+      Сбросить
+    </UiButton>
+    <UiButton
+      :disabled="!canApply"
+      :loading="applying"
+      @click="apply()"
+    >
+      Применить изменения · {{ moveCount }}
+    </UiButton>
+  </UiActionBar>
 
   <template v-if="selected">
     <EventEditSheet
       v-if="view === 'edit'"
       open
-      :event="selected"
+      :event="selected.event"
       :rooms="schedule?.rooms ?? []"
       :saving="pending"
       :error="error?.message"
@@ -122,12 +183,12 @@ async function confirmCancellation () {
       v-else-if="view === 'cancel'"
       open
       title="Отменить мероприятие?"
-      :description="`«${selected.title}»`"
+      :description="`«${selected.original.title}»`"
       :dismissible="!pending"
       @update:open="backToDetails"
     >
       <p class="cancellation-interval">
-        {{ fullDate(selected.date) }} · {{ selected.startTime }}–{{ selected.endTime }} · {{ selectedRoom?.name ?? selected.roomId }}
+        {{ fullDate(selected.original.date) }} · {{ selected.original.startTime }}–{{ selected.original.endTime }} · {{ roomName(selected.original) }}
       </p>
       <UiBanner
         v-if="error"
@@ -155,8 +216,8 @@ async function confirmCancellation () {
     <EventDetails
       v-else
       open
-      :event="selected"
-      :room-name="selectedRoom?.name"
+      :event="selected.event"
+      :room-name="roomName(selected.event)"
       @update:open="closeEvent"
     >
       <template #actions>
@@ -188,5 +249,8 @@ async function confirmCancellation () {
 .cancellation-interval {
   color: var(--color-text-secondary);
   font: var(--typography-body-small);
+}
+.management-actions .management-actions__reset {
+  flex: none;
 }
 </style>

@@ -84,6 +84,7 @@ export interface BookingEditResponse {
 
 interface ScheduleGridEvent extends ScheduleEvent {
   isMine: boolean
+  hasConflict?: boolean
 }
 
 interface ScheduleGridRequest extends OrganizerBooking {

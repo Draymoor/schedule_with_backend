@@ -7,10 +7,12 @@ interface JsonRequestOptions {
 
 export class ApiError extends Error {
   readonly status: number
+  readonly detail?: string
 
-  constructor (status: number) {
+  constructor (status: number, detail?: string) {
     super('Не удалось выполнить запрос. Попробуйте ещё раз.')
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -21,7 +23,10 @@ export async function requestJson<T> (path: string, options: JsonRequestOptions)
 
   try {
     const response = await fetch(`/api${path}`, { method, signal, headers, body })
-    if (!response.ok) throw new ApiError(response.status)
+    if (!response.ok) {
+      const error = await response.json().catch(() => null)
+      throw new ApiError(response.status, error?.message)
+    }
 
     return await response.json()
   } catch (error) {

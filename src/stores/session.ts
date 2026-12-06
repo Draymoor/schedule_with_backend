@@ -49,7 +49,10 @@ export const useSessionStore = defineStore('session', () => {
     const moves = useOrganizerMovesStore()
     const result = await requestJson<SessionResponse>('/logout', { method: 'POST', signal, onNetworkError: markOffline })
 
-    if (organizer?.role === 'organizer' && !result.user) moves.clear(organizer.id)
+    if (organizer?.role === 'organizer' && !result.user) {
+      moves.clear(organizer.id, 'review')
+      moves.clear(organizer.id, 'events')
+    }
     return result
   }
 

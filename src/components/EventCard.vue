@@ -19,6 +19,7 @@ const bookingLabels = {
 }
 
 const request = computed(() => 'applicantName' in props.item ? props.item : null)
+const hasConflict = computed(() => 'hasConflict' in props.item && props.item.hasConflict)
 const personalStatus = computed(() => {
   const item = props.item
   if ('status' in item) return item.status
@@ -27,19 +28,19 @@ const personalStatus = computed(() => {
 
 const title = computed(() => {
   const item = props.item
-  const interval = `${item.startTime}–${item.endTime}`
+  const parts = [`${item.startTime}–${item.endTime}`]
   if ('applicantName' in item) {
-    const label = `${interval} · ${item.applicantName} · ${item.title}`
-    return item.hasConflict ? `${label} · Пересечение` : label
+    parts.push(item.applicantName, item.title)
+  } else {
+    parts.push(item.title, 'status' in item ? bookingLabels[item.status] : item.responsible)
   }
-
-  const detail = 'status' in item ? bookingLabels[item.status] : item.responsible
-  return `${interval} · ${item.title} · ${detail}`
+  if (hasConflict.value) parts.push('Пересечение')
+  return parts.join(' · ')
 })
 
 const timeLabel = computed(() => {
   const { startTime, endTime } = props.item
-  if (!props.compact) return `${startTime}–${endTime}`
+  if (!props.compact || request.value) return `${startTime}–${endTime}`
   return `${startTime.replace(/:00$/, '')}–${endTime.replace(/:00$/, '')}`
 })
 
@@ -60,28 +61,28 @@ function selectItem () {
     type="button"
     class="event-card"
     :class="[
-      { 'event-card--request': request, 'event-card--conflict': request?.hasConflict },
+      { 'event-card--request': request, 'event-card--conflict': hasConflict },
       !request && personalStatus && ['event-card--personal', `event-card--${personalStatus}`],
     ]"
     :data-move-id="movable ? item.id : undefined"
     :title="title"
     @click="selectItem"
   >
+    <span class="event-card__header">
+      <span class="event-card__time">{{ timeLabel }}</span>
+      <UiIcon
+        v-if="hasConflict"
+        name="alert-triangle"
+        :size="14"
+      />
+    </span>
+
     <template v-if="request">
-      <span class="event-card__request-header">
-        <span class="event-card__time">{{ request.startTime }}–{{ request.endTime }}</span>
-        <UiIcon
-          v-if="request.hasConflict"
-          name="alert-triangle"
-          :size="14"
-        />
-      </span>
       <span class="event-card__responsible">{{ request.applicantName }}</span>
       <span class="event-card__title">{{ request.title }}</span>
     </template>
 
     <template v-else>
-      <span class="event-card__time">{{ timeLabel }}</span>
       <span
         v-if="!personalStatus && 'responsible' in item"
         class="event-card__responsible"
@@ -179,21 +180,26 @@ function selectItem () {
 .event-card--conflict {
   border-color: var(--color-status-pending);
   background: var(--color-collision-bg);
+  color: var(--color-text-primary);
 }
-.event-card__request-header {
+.event-card__header {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4-spacing);
   min-height: 14px;
 }
-.event-card__request-header .event-card__time {
+.event-card__header .event-card__time {
   flex: 0 1 auto;
   overflow: hidden;
   white-space: nowrap;
+}
+.event-card--request .event-card__time {
   color: inherit;
 }
-.event-card--conflict .event-card__request-header {
+.event-card--conflict .event-card__header,
+.event-card--conflict .event-card__time {
   color: var(--color-status-pending);
 }
 .event-card--request .event-card__title {

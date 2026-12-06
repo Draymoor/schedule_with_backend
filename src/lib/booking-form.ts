@@ -2,12 +2,21 @@ import { z } from 'zod'
 
 import { timeMinutes } from './calendar.ts'
 
-import type { BookingSlot } from '../types/schedule.ts'
+import type { BookingEditInput, BookingSlot } from '../types/schedule.ts'
 
 const clockTime = z.iso.time({ precision: -1, error: 'Введите время от 00:00 до 23:59' })
 
 export function slotFields ({ date, roomId, startTime, endTime }: BookingSlot) {
   return { date, roomId, startTime, endTime }
+}
+
+export function sameSlot (left: BookingSlot, right: BookingSlot) {
+  return left.date === right.date && left.roomId === right.roomId &&
+    left.startTime === right.startTime && left.endTime === right.endTime
+}
+
+export function matchesOriginal (current: BookingEditInput | undefined, original: BookingEditInput) {
+  return !!current && current.title === original.title && sameSlot(current, original)
 }
 
 export function slotsOverlap (left: BookingSlot, right: BookingSlot) {

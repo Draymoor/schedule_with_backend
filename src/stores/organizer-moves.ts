@@ -2,52 +2,65 @@ import { shallowReactive } from 'vue'
 import { defineStore } from 'pinia'
 import { z } from 'zod'
 
-import { bookingEditSchema, bookingSlotSchema } from '../lib/booking-form.ts'
+import { bookingEditSchema, bookingSlotSchema, sameSlot, slotFields } from '../lib/booking-form.ts'
 
-import type { BookingPlacementInput, BookingSlot, OrganizerBooking } from '../types/schedule.ts'
+import type { BookingEditInput, BookingPlacementInput, BookingSlot, PlacementBatchInput } from '../types/schedule.ts'
 
+type Scope = 'review' | 'events'
 type Moves = Record<string, BookingPlacementInput>
+interface MoveState {
+  moves: Moves
+  requestId?: string
+}
 
 const moveSchema = z.object({ original: bookingEditSchema, placement: bookingSlotSchema })
   .refine(({ original, placement }) => original.date === placement.date)
 const movesSchema = z.record(z.string(), moveSchema)
-const slotFields = bookingSlotSchema.keyof().options
+const eventStateSchema = z.object({ moves: movesSchema, requestId: z.string().min(1).optional() })
 
-function storageKey (userId: string) {
-  return `organizer-moves:review:${encodeURIComponent(userId)}`
+function storageKey (userId: string, scope: Scope) {
+  return `organizer-moves:${scope}:${encodeURIComponent(userId)}`
 }
 
-function readMoves (userId: string): Moves {
+function readState (key: string, scope: Scope): MoveState {
   try {
-    const raw = sessionStorage.getItem(storageKey(userId))
+    const raw = sessionStorage.getItem(key)
     if (raw) {
-      const result = movesSchema.safeParse(JSON.parse(raw))
-      if (result.success) return result.data
+      const data: unknown = JSON.parse(raw)
+      if (scope === 'events') {
+        const result = eventStateSchema.safeParse(data)
+        if (result.success) return result.data
+      } else {
+        const result = movesSchema.safeParse(data)
+        if (result.success) return { moves: result.data }
+      }
     }
   } catch {
     // При недоступном хранилище расстановка работает в памяти вкладки.
   }
-  return {}
+  return { moves: {} }
 }
 
 export const useOrganizerMovesStore = defineStore('organizer-moves', () => {
-  const byUser = shallowReactive(new Map<string, Moves>())
+  const states = shallowReactive(new Map<string, MoveState>())
 
-  function list (userId: string) {
-    let moves = byUser.get(userId)
-    if (!moves) {
-      moves = readMoves(userId)
-      byUser.set(userId, moves)
+  function state (userId: string, scope: Scope) {
+    const key = storageKey(userId, scope)
+    let current = states.get(key)
+    if (!current) {
+      current = readState(key, scope)
+      states.set(key, current)
     }
-    return moves
+    return current
   }
 
-  function save (userId: string, moves: Moves) {
-    byUser.set(userId, moves)
-    const key = storageKey(userId)
+  function save (userId: string, scope: Scope, moves: Moves, requestId?: string) {
+    const key = storageKey(userId, scope)
+    const current = { moves, requestId }
+    states.set(key, current)
     try {
       if (Object.keys(moves).length) {
-        sessionStorage.setItem(key, JSON.stringify(moves))
+        sessionStorage.setItem(key, JSON.stringify(scope === 'events' ? current : moves))
       } else {
         sessionStorage.removeItem(key)
       }
@@ -56,26 +69,42 @@ export const useOrganizerMovesStore = defineStore('organizer-moves', () => {
     }
   }
 
-  function remove (userId: string, ids: string[]) {
-    const moves = { ...list(userId) }
+  function remove (userId: string, scope: Scope, ids: string[]) {
+    const current = state(userId, scope)
+    if (!ids.some(id => Object.hasOwn(current.moves, id))) return
+
+    const moves = { ...current.moves }
     for (const id of ids) delete moves[id]
-    save(userId, moves)
+    save(userId, scope, moves)
   }
 
-  function stage (userId: string, booking: OrganizerBooking, placement: BookingSlot) {
-    const { id, title, roomId, date, startTime, endTime } = booking
-    const moves = list(userId)
-    const original = moves[id]?.original ?? { title, roomId, date, startTime, endTime }
-    if (slotFields.every(key => original[key] === placement[key])) {
-      remove(userId, [id])
-    } else {
-      save(userId, { ...moves, [id]: { original, placement } })
+  function stage (userId: string, scope: Scope, item: BookingEditInput & { id: string }, placement: BookingSlot) {
+    const { id, title } = item
+    const { moves } = state(userId, scope)
+    const original = moves[id]?.original ?? { title, ...slotFields(item) }
+    if (sameSlot(original, placement)) {
+      remove(userId, scope, [id])
+    } else if (!moves[id] || !sameSlot(moves[id].placement, placement)) {
+      save(userId, scope, { ...moves, [id]: { original, placement } })
     }
   }
 
-  function clear (userId: string) {
-    save(userId, {})
+  function clear (userId: string, scope: Scope) {
+    save(userId, scope, {})
   }
 
-  return { list, stage, remove, clear }
+  function beginApply (userId: string): PlacementBatchInput {
+    const { moves, requestId } = state(userId, 'events')
+    const id = requestId ?? crypto.randomUUID()
+    if (!requestId) save(userId, 'events', moves, id)
+    return { requestId: id, items: Object.entries(moves).map(([id, move]) => ({ id, ...move })) }
+  }
+
+  function finishApply (userId: string, input: PlacementBatchInput, applied: boolean) {
+    const current = state(userId, 'events')
+    if (current.requestId !== input.requestId) return
+    save(userId, 'events', applied ? {} : current.moves)
+  }
+
+  return { state, stage, remove, clear, beginApply, finishApply }
 })
