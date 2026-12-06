@@ -1,9 +1,3 @@
-.schedule-page > .schedule-fab {
-  position: absolute;
-  right: var(--space-16-spacing);
-  bottom: var(--space-16-spacing);
-  z-index: 4;
-}
 .schedule-toolbar {
   height: 44px;
   flex: none;
