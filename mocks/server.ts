@@ -74,6 +74,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
   const server = Fastify(options)
   const sessions = new Map<string, string>()
   const events = structuredClone(demoEvents)
+  const originalEventsByBooking = new Map<string, BookingEditInput>()
   const users = structuredClone(demoUsers).map(user => ({
     ...user,
     submissions: new Map<string, { input: BookingBatchInput; result: BookingBatchResult }>(),
@@ -113,6 +114,14 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     const booking = findEventBooking(event)
     if (booking) Object.assign(booking, changes)
     return Object.assign(event, changes)
+  }
+
+  function cancelEventBooking (event: ScheduleEvent) {
+    const booking = findEventBooking(event)
+    if (!booking) return
+
+    booking.status = 'cancelled'
+    delete booking.eventId
   }
 
   function findOwnBooking (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) {
@@ -252,11 +261,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       return reply.code(409).send({ message: 'Мероприятие изменилось. Обновите расписание.' })
     }
 
-    const booking = findEventBooking(event)
-    if (booking) {
-      booking.status = 'cancelled'
-      delete booking.eventId
-    }
+    cancelEventBooking(event)
     events.splice(index, 1)
     return { id: event.id }
   })
@@ -337,6 +342,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     }
 
     booking.status = 'rejected'
+    originalEventsByBooking.delete(booking.id)
     return booking
   })
 
@@ -365,7 +371,8 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       return reply.code(400).send({ message: 'Выберите заявки на один день' })
     }
 
-    const selected: { booking: ScheduleBooking; placement: BookingSlot; event: ScheduleEvent }[] = []
+    const replacedIds = new Set<string>()
+    const selected: { booking: ScheduleBooking; placement: BookingSlot; event: ScheduleEvent; source?: ScheduleEvent }[] = []
     for (const owner of users) {
       for (const booking of owner.bookings) {
         const item = requested.get(booking.id)
@@ -379,19 +386,48 @@ export function createMockServer (options: FastifyServerOptions = {}) {
           return reply.code(400).send({ message: 'Публикация доступна в пределах дня заявки' })
         }
 
-        const conflict = events.some(event => slotsOverlap(event, placement)) ||
-          selected.some(({ event }) => slotsOverlap(event, placement))
-        if (conflict) return reply.code(409).send({ message: 'Время публикации пересекается с другим мероприятием' })
+        let source: ScheduleEvent | undefined
+        if (booking.replacesEventId) {
+          source = events.find(event => event.id === booking.replacesEventId && event.ownerId === owner.id)
+          const originalEvent = originalEventsByBooking.get(booking.id)
+          if (!source || !originalEvent || fieldsChanged(source, originalEvent)) {
+            return reply.code(409).send({ message: 'Исходное мероприятие изменилось или было отменено' })
+          }
+          if (replacedIds.has(source.id)) {
+            return reply.code(409).send({ message: 'Выберите одну правку для каждого мероприятия' })
+          }
+          replacedIds.add(source.id)
+        }
 
-        const event = { id: randomUUID(), title: booking.title, ...placement, ownerId: owner.id, responsible: owner.name }
-        selected.push({ booking, placement, event })
+        const event = {
+          id: source?.id ?? randomUUID(),
+          ownerId: owner.id,
+          responsible: source?.responsible ?? owner.name,
+          title: booking.title,
+          ...placement,
+        }
+        selected.push({ booking, placement, event, source })
       }
     }
     if (selected.length !== items.length) return reply.code(409).send({ message: 'Заявка больше не доступна для публикации' })
 
-    for (const { booking, placement, event } of selected) {
-      events.push(event)
+    const occupied = events.filter(event => !replacedIds.has(event.id))
+    for (const { event } of selected) {
+      if (occupied.some(other => slotsOverlap(other, event))) {
+        return reply.code(409).send({ message: 'Время публикации пересекается с другим мероприятием' })
+      }
+      occupied.push(event)
+    }
+
+    for (const { booking, placement, event, source } of selected) {
+      if (source) {
+        cancelEventBooking(source)
+        Object.assign(source, event)
+      } else {
+        events.push(event)
+      }
       Object.assign(booking, placement, { status: 'confirmed', eventId: event.id })
+      originalEventsByBooking.delete(booking.id)
     }
     organizer.publications.set(requestId, input)
     return { publishedCount: selected.length }
@@ -410,12 +446,12 @@ export function createMockServer (options: FastifyServerOptions = {}) {
 
   server.post<{
     Body: BookingBatchInput
-    Reply: { 201: BookingBatchResult } & Record<400 | 401 | 409, { message: string }>
+    Reply: { 201: BookingBatchResult } & Record<400 | 401 | 404 | 409, { message: string }>
   }>('/api/me/bookings', async (request, reply) => {
     const user = currentUser(request)
     if (!user) return reply.code(401).send({ message: 'Для подачи заявки нужно войти' })
 
-    const { requestId, title, slots } = request.body ?? {}
+    const { requestId, title, slots, replacesEventId } = request.body ?? {}
     if (typeof requestId !== 'string' || !requestId.trim()) {
       return reply.code(400).send({ message: 'Укажите идентификатор запроса' })
     }
@@ -430,6 +466,17 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       return reply.code(400).send({ message: 'Укажите хотя бы один интервал' })
     }
 
+    let replacedEvent: ScheduleEvent | undefined
+    if (replacesEventId !== undefined) {
+      if (typeof replacesEventId !== 'string' || !replacesEventId.trim()) {
+        return reply.code(400).send({ message: 'Укажите идентификатор исходного мероприятия' })
+      }
+      if (slots.length !== 1) return reply.code(400).send({ message: 'Для изменения мероприятия укажите один интервал' })
+
+      replacedEvent = events.find(event => event.id === replacesEventId && event.ownerId === user.id)
+      if (!replacedEvent) return reply.code(404).send({ message: 'Мероприятие не найдено' })
+    }
+
     const bookings: ScheduleBooking[] = []
     const conflicts: BookingBatchResult['conflicts'] = []
     for (const slot of slots) {
@@ -437,8 +484,12 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       if (!result.success) return reply.code(400).send({ message: result.error.issues[0]!.message })
 
       const booking: ScheduleBooking = { ...result.data, id: randomUUID(), status: 'pending' }
+      if (replacedEvent) {
+        booking.replacesEventId = replacedEvent.id
+        originalEventsByBooking.set(booking.id, { ...replacedEvent })
+      }
       bookings.push(booking)
-      const overlapping = events.filter(event => slotsOverlap(event, booking))
+      const overlapping = events.filter(event => event.id !== replacesEventId && slotsOverlap(event, booking))
       if (overlapping.length) conflicts.push({ bookingId: booking.id, events: overlapping })
     }
 
@@ -492,6 +543,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     }
 
     booking.status = 'cancelled'
+    originalEventsByBooking.delete(booking.id)
     return booking
   })
 

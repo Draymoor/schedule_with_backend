@@ -17,6 +17,7 @@ export interface ScheduleEvent {
 export interface ScheduleBooking {
   id: string
   eventId?: string
+  replacesEventId?: string
   date: string
   roomId: string
   title: string
@@ -65,6 +66,7 @@ export interface BookingBatchInput {
   requestId: string
   title: string
   slots: BookingSlot[]
+  replacesEventId?: string
 }
 
 export interface BookingBatchResult {
