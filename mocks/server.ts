@@ -10,7 +10,7 @@ import { localDate, weekStart } from '../src/lib/calendar.ts'
 
 import type {
   BookingBatchInput, BookingBatchResult, BookingEditInput, BookingEditResponse,
-  BookingPlacementInput, BookingPublicationResult, BookingSlot, EventEditInput, EventMoveResult,
+  BookingPlacementInput, BookingPublicationResult, BookingSlot, EventCreateInput, EventEditInput, EventMoveResult,
   MyBookingsResponse, OrganizerBooking, PlacementBatchInput, ScheduleBooking, ScheduleEvent, ScheduleResponse,
 } from '../src/types/schedule.ts'
 import type { LoginCredentials, SessionResponse } from '../src/types/session.ts'
@@ -45,6 +45,11 @@ function weekQueryRoute (required: string[]) {
 
 const roomId = bookingSlotSchema.shape.roomId.refine(id => rooms.some(room => room.id === id), 'Аудитория не найдена')
 const bookingSchema = bookingEditSchema.safeExtend({ roomId })
+const requestIdSchema = z.string().trim().min(1, 'Укажите идентификатор запроса')
+const eventCreateSchema = bookingSchema.safeExtend({
+  requestId: requestIdSchema,
+  responsibleId: z.string().trim().min(1, 'Укажите ответственного').optional(),
+})
 const eventEditSchema = z.object({ original: bookingSchema, changes: bookingSchema })
 const placementSchema = z.object({
   original: bookingSchema,
@@ -53,7 +58,7 @@ const placementSchema = z.object({
 
 function placementBatchSchema (missingId: string, emptyBatch: string) {
   return z.object({
-    requestId: z.string().trim().min(1, 'Укажите идентификатор запроса'),
+    requestId: requestIdSchema,
     items: z.array(placementSchema.extend({ id: z.string().trim().min(1, missingId) })).min(1, emptyBatch),
   })
 }
@@ -79,6 +84,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     ...user,
     submissions: new Map<string, { input: BookingBatchInput; result: BookingBatchResult }>(),
     publications: new Map<string, { input: PlacementBatchInput; result: BookingPublicationResult }>(),
+    eventCreations: new Map<string, { input: EventCreateInput; result: ScheduleEvent }>(),
     eventMoves: new Map<string, PlacementBatchInput>(),
   }))
 
@@ -179,6 +185,35 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     rooms,
     events: events.filter(event => weekStart(event.date) === request.query.weekStart),
   }))
+
+  server.post<{
+    Body: EventCreateInput
+    Reply: { 201: ScheduleEvent } & Record<400 | 401 | 403 | 409, { message: string }>
+  }>('/api/organizer/events', { onRequest: requireOrganizer }, async (request, reply) => {
+    const organizer = currentUser(request)
+    if (!organizer) return reply.code(401).send({ message: 'Для создания мероприятия нужно войти' })
+
+    const input = eventCreateSchema.safeParse(request.body)
+    if (!input.success) return reply.code(400).send({ message: input.error.issues[0]!.message })
+
+    const { requestId, responsibleId = organizer.id, ...fields } = input.data
+    const previous = organizer.eventCreations.get(requestId)
+    if (previous) {
+      if (isDeepStrictEqual(previous.input, input.data)) return reply.code(201).send(previous.result)
+      return reply.code(409).send({ message: 'Этот идентификатор уже использован для другого запроса' })
+    }
+
+    const responsible = users.find(user => user.id === responsibleId)
+    if (!responsible) return reply.code(400).send({ message: 'Ответственный не найден' })
+    if (events.some(event => slotsOverlap(event, fields))) {
+      return reply.code(409).send({ message: 'Время пересекается с другим мероприятием в этой аудитории' })
+    }
+
+    const event = { ...fields, id: randomUUID(), ownerId: responsible.id, responsible: responsible.name }
+    events.push(event)
+    organizer.eventCreations.set(requestId, { input: input.data, result: { ...event } })
+    return reply.code(201).send(event)
+  })
 
   server.patch<{
     Params: { id: string }
