@@ -474,6 +474,27 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     return Object.assign(booking, result.data)
   })
 
+  server.post<{
+    Params: { id: string }
+    Body: { original: BookingEditInput }
+    Reply: { 200: ScheduleBooking } & Record<400 | 401 | 404 | 409, { message: string }>
+  }>('/api/me/bookings/:id/withdraw', async (request, reply) => {
+    const booking = findOwnBooking(request, reply)
+    if (!booking) return reply
+    if (booking.status !== 'pending') {
+      return reply.code(409).send({ message: 'Отозвать можно только заявку на согласовании' })
+    }
+
+    const original = bookingSchema.safeParse(request.body?.original)
+    if (!original.success) return reply.code(400).send({ message: original.error.issues[0]!.message })
+    if (fieldsChanged(booking, original.data)) {
+      return reply.code(409).send({ message: 'Заявка изменилась. Обновите список заявок.' })
+    }
+
+    booking.status = 'cancelled'
+    return booking
+  })
+
   return server
 }
 
