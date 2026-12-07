@@ -1,5 +1,5 @@
 import { ref, shallowRef } from 'vue'
-import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/vue-query'
 
 import { ApiError, requestJson } from '../api.ts'
 import { today, weekStart } from '../lib/calendar.ts'
@@ -7,7 +7,27 @@ import { useBookingDraftStore } from '../stores/booking-drafts.ts'
 import { useSessionStore } from '../stores/session.ts'
 
 import type { BookingDraft } from '../types/booking-draft.ts'
-import type { BookingBatchInput, BookingBatchResult, MyBookingsResponse } from '../types/schedule.ts'
+import type { BookingBatchInput, BookingBatchResult, MyBookingsResponse, ScheduleBooking } from '../types/schedule.ts'
+
+export function createBookings (input: BookingBatchInput) {
+  return requestJson<BookingBatchResult>('/me/bookings', { method: 'POST', json: input })
+}
+
+export async function refreshCreatedBookings (client: QueryClient, owner: string, bookings: ScheduleBooking[]) {
+  client.setQueryData<MyBookingsResponse>(['bookings', owner], current => {
+    if (!current) return
+    const knownIds = new Set(current.bookings.map(booking => booking.id))
+    const newBookings = bookings.filter(booking => !knownIds.has(booking.id))
+    return { ...current, bookings: [...newBookings, ...current.bookings] }
+  })
+
+  const weeks = new Set(bookings.map(booking => weekStart(booking.date)))
+  await Promise.all([
+    ...Array.from(weeks, week => client.resetQueries({ queryKey: ['bookings', week, owner], exact: true })),
+    ...Array.from(weeks, week => client.invalidateQueries({ queryKey: ['organizer', 'bookings', week], exact: true })),
+    client.invalidateQueries({ queryKey: ['organizer', 'bookings', 'count'], exact: true }),
+  ])
+}
 
 export function useBookingSubmission (draftId: string, createIfMissing: boolean) {
   const session = useSessionStore()
@@ -37,8 +57,7 @@ export function useBookingSubmission (draftId: string, createIfMissing: boolean)
   }
 
   const submission = useMutation({
-    mutationFn: (input: BookingBatchInput) =>
-      requestJson<BookingBatchResult>('/me/bookings', { method: 'POST', json: input }),
+    mutationFn: createBookings,
     networkMode: 'always',
     retry: false,
     onSuccess: async (created, input) => {
@@ -46,17 +65,7 @@ export function useBookingSubmission (draftId: string, createIfMissing: boolean)
       if (sent) drafts.remove(owner, sent.id)
       saveStatus.value = undefined
 
-      client.setQueryData<MyBookingsResponse>(['bookings', owner], current => {
-        if (!current) return
-        const knownIds = new Set(current.bookings.map(booking => booking.id))
-        const newBookings = created.bookings.filter(booking => !knownIds.has(booking.id))
-        return { ...current, bookings: [...newBookings, ...current.bookings] }
-      })
-
-      const weeks = new Set(created.bookings.map(booking => weekStart(booking.date)))
-      await Promise.all(Array.from(weeks, week =>
-        client.resetQueries({ queryKey: ['bookings', week, owner], exact: true })
-      ))
+      await refreshCreatedBookings(client, owner, created.bookings)
     },
     onError: async (error, input) => {
       if (!(error instanceof ApiError) || error.status >= 500) return

@@ -34,7 +34,7 @@ const formProps = computed<{ draftId: string } | undefined>(previous => {
 <template>
   <RouterView
     v-if="user && !offline"
-    :key="`${user.id}:${formProps?.draftId ?? ''}`"
+    :key="`${user.id}:${formProps?.draftId ?? route.params.eventId ?? ''}`"
     v-bind="formProps"
   />
 

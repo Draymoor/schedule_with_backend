@@ -61,7 +61,7 @@ function openSchedule () {
 </script>
 
 <template>
-  <main class="booking-new-page">
+  <main class="booking-form-page">
     <PageHeader
       title="Новая заявка"
       @back="goBack"
@@ -107,18 +107,3 @@ function openSchedule () {
     </p>
   </main>
 </template>
-
-<style scoped>
-.booking-new-page {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  max-width: 560px;
-  margin-inline: auto;
-  background: var(--color-bg);
-}
-.booking-new-page > :deep(.ui-empty-state),
-.booking-new-page > p {
-  margin: auto var(--space-16-spacing);
-}
-</style>

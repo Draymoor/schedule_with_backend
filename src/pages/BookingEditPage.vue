@@ -51,7 +51,7 @@ function confirmWithdrawal (original: ScheduleBooking) {
 </script>
 
 <template>
-  <main class="booking-edit-page">
+  <main class="booking-form-page">
     <PageHeader
       title="Изменить заявку"
       @back="openSchedule(detail?.booking.date)"
@@ -132,20 +132,9 @@ function confirmWithdrawal (original: ScheduleBooking) {
 </template>
 
 <style scoped>
-.booking-edit-page {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  width: min(100%, 560px);
-  margin-inline: auto;
-  background: var(--color-bg);
-}
-.booking-edit-page > :deep(.ui-empty-state) {
-  margin: auto var(--space-16-spacing);
-}
 .booking-edit-page__loading {
-  margin: auto;
   font: var(--typography-body-default);
   color: var(--color-text-secondary);
+  text-align: center;
 }
 </style>

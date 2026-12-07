@@ -33,7 +33,7 @@ async function login () {
   if (typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//')) {
     const target = router.resolve(returnTo)
 
-    if (target.name === 'my-bookings' || target.name === 'booking-new' || target.name === 'booking-edit') {
+    if (['my-bookings', 'booking-new', 'booking-edit', 'event-change-request'].includes(String(target.name))) {
       await router.replace(target.fullPath)
       return
     }

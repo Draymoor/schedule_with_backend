@@ -37,6 +37,12 @@ export const router = createRouter({
       children: [
         { path: '', name: 'my-bookings', component: MyBookingsPage },
         { path: 'new', name: 'booking-new', component: () => import('./pages/BookingNewPage.vue') },
+        {
+          path: 'change/:eventId',
+          name: 'event-change-request',
+          component: () => import('./pages/EventChangeRequestPage.vue'),
+          props: true,
+        },
       ],
     },
     { path: '/bookings/:id/edit', name: 'booking-edit', component: BookingEditPage, props: true },

@@ -8,6 +8,7 @@ import AppHeader from '../components/AppHeader.vue'
 import EventDetails from '../components/EventDetails.vue'
 import ScheduleGrid from '../components/ScheduleGrid.vue'
 import UiBanner from '../components/UiBanner.vue'
+import UiButton from '../components/UiButton.vue'
 import UiEmptyState from '../components/UiEmptyState.vue'
 
 import { provideScheduleLayout } from '../composables/useScheduleLayout.ts'
@@ -44,6 +45,12 @@ watch(access, state => {
 }, { immediate: true })
 
 const selectedRoom = computed(() => schedule.value?.rooms.find(room => room.id === selectedEvent.value?.roomId))
+const changeRequestRoute = computed(() => {
+  const event = selectedEvent.value
+  if (route.name !== 'schedule' || pending.value || !event?.ownerId || event.ownerId !== user.value?.id) return
+
+  return { name: 'event-change-request', params: { eventId: event.id }, query: { date: event.date } }
+})
 
 watch([() => route.name, date], () => { selectedEvent.value = undefined })
 </script>
@@ -102,7 +109,16 @@ watch([() => route.name, date], () => { selectedEvent.value = undefined })
     :event="selectedEvent"
     :room-name="selectedRoom?.name"
     @update:open="selectedEvent = undefined"
-  />
+  >
+    <template
+      v-if="changeRequestRoute"
+      #actions
+    >
+      <UiButton @click="router.push(changeRequestRoute)">
+        Запросить изменение
+      </UiButton>
+    </template>
+  </EventDetails>
 </template>
 
 <style scoped>
