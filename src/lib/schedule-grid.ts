@@ -1,6 +1,6 @@
 import type { ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
 
-export const hourHeight = 56
+export const hourHeight = 70
 
 export function cardHeight ({ startMinutes, endMinutes }: Pick<ScheduleGridItem, 'startMinutes' | 'endMinutes'>) {
   return (endMinutes - startMinutes) / 60 * hourHeight - 4
@@ -34,7 +34,7 @@ export function needsCompactList (dayItems: ScheduleGridItem[], rooms: ScheduleR
   return rooms.some(room => {
     const groups = groupRoomItems(dayItems, room.id)
     return groups.some(group =>
-      group.laneEnds.length >= 4 || group.cards.some(({ item }) => cardHeight(item) < 44)
+      group.laneEnds.length >= 4 || group.cards.some(({ item }) => cardHeight(item) < 36)
     )
   })
 }

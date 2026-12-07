@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { withTimeMinutes } from '../src/lib/calendar.ts'
-import { needsCompactList } from '../src/lib/schedule-grid.ts'
+import { cardHeight, needsCompactList } from '../src/lib/schedule-grid.ts'
 
 import type { ScheduleGridItem } from '../src/types/schedule.ts'
 
@@ -22,9 +22,13 @@ function event (roomId: string, startTime: string, endTime: string): ScheduleGri
   })
 }
 
-test('compact list uses the rendered card height and ignores rooms without a visible column', () => {
-  const short = event('a', '09:00', '09:51')
-  const tall = event('b', '09:00', '09:52')
+test('a one-hour card has 66 pixels of height after the gap', () => {
+  assert.equal(cardHeight(event('a', '10:00', '11:00')), 66)
+})
+
+test('compact list appears below 36 pixels in a visible room', () => {
+  const short = event('a', '09:00', '09:34')
+  const tall = event('b', '09:00', '09:35')
   assert.equal(needsCompactList([short, tall], rooms), true)
   assert.equal(needsCompactList([short, tall], rooms.slice(1)), false)
   assert.equal(needsCompactList([], rooms), false)

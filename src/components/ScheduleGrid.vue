@@ -31,6 +31,8 @@ const startHour = computed(() => {
 })
 const endHour = 24
 const edgeOffset = 8
+// Время, ответственный и две строки названия с обычными отступами.
+const fullCardHeight = 86
 const contentHeight = computed(() => (endHour - startHour.value) * hourHeight + edgeOffset * 2)
 const hours = computed(() => Array.from({ length: endHour - startHour.value + 1 }, (_, index) => startHour.value + index))
 
@@ -173,7 +175,10 @@ function cardStyle (
             :movable="canMove?.(item)"
             :compact="group.laneEnds.length > 1"
             :style="cardStyle(item, lane, group.laneEnds.length)"
-            :class="{ 'schedule-grid__drag-source': preview?.id === item.id && canMove?.(item) }"
+            :class="{
+              'schedule-grid__card--short': cardHeight(item) < fullCardHeight,
+              'schedule-grid__drag-source': preview?.id === item.id && canMove?.(item),
+            }"
             @select="$emit('select', $event)"
             @edit-booking="$emit('editBooking', $event)"
             @edit-draft="$emit('editDraft', $event)"
@@ -258,6 +263,10 @@ function cardStyle (
 }
 .schedule-grid__card {
   position: absolute;
+}
+.schedule-grid__card--short {
+  padding-block: var(--space-2-spacing);
+  row-gap: 0;
 }
 .schedule-grid__drag-source {
   opacity: 0.4;
