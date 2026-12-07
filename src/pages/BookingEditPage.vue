@@ -12,7 +12,7 @@ import { useConnectionStore } from '../stores/connection.ts'
 import { useSessionStore } from '../stores/session.ts'
 import { ApiError } from '../api.ts'
 
-import type { BookingEditInput } from '../types/schedule.ts'
+import type { BookingEditInput, ScheduleBooking } from '../types/schedule.ts'
 
 const props = defineProps<{ id: string }>()
 
@@ -21,10 +21,21 @@ const router = useRouter()
 
 const connection = useConnectionStore()
 const { offline } = storeToRefs(connection)
+
 const session = useSessionStore()
 const { user, loading: sessionLoading, error: sessionError } = storeToRefs(session)
-const { detail, loadError, refresh, saving, saveError, save } = useBookingEditor(toRef(props, 'id'))
+
+const {
+  detail, loadError, refresh, saving, saveError, save,
+  withdraw, withdrawing, withdrawalError, withdrawalStale, resetWithdrawal,
+} = useBookingEditor(toRef(props, 'id'))
 const missing = computed(() => loadError.value instanceof ApiError && loadError.value.status === 404)
+
+const closedTitles = {
+  confirmed: 'Заявка подтверждена',
+  rejected: 'Заявка отклонена',
+  cancelled: 'Заявка отменена',
+}
 
 function openSchedule (date?: string) {
   router.replace({ name: 'schedule', query: date ? { date } : {} })
@@ -32,6 +43,10 @@ function openSchedule (date?: string) {
 
 function submit (input: BookingEditInput) {
   save(input, openSchedule)
+}
+
+function confirmWithdrawal (original: ScheduleBooking) {
+  withdraw(original, () => router.replace({ name: 'my-bookings' }))
 }
 </script>
 
@@ -79,21 +94,32 @@ function submit (input: BookingEditInput) {
       @action="refresh()"
     />
     <template v-else-if="user && detail">
+      <UiEmptyState
+        v-if="detail.booking.status !== 'pending'"
+        :title="closedTitles[detail.booking.status]"
+        description="Изменить можно только заявку на согласовании."
+        action-label="В расписание"
+        @action="openSchedule(detail.booking.date)"
+      />
+      <UiEmptyState
+        v-else-if="withdrawalStale"
+        title="Заявка изменилась"
+        description="Проверьте обновлённые данные перед отзывом."
+        action-label="Открыть заявку"
+        @action="resetWithdrawal"
+      />
       <BookingEditForm
-        v-if="detail.booking.status === 'pending'"
+        v-else
         :key="`${user.id}:${id}`"
         :booking="detail.booking"
         :rooms="detail.rooms"
         :saving="saving"
         :error="saveError?.message"
+        :withdrawing="withdrawing"
+        :withdrawal-error="withdrawalError?.message"
         @save="submit"
-      />
-      <UiEmptyState
-        v-else
-        title="Рассмотрение заявки завершено"
-        description="Изменить можно только заявку на согласовании."
-        action-label="В расписание"
-        @action="openSchedule(detail.booking.date)"
+        @start-withdrawal="resetWithdrawal"
+        @withdraw="confirmWithdrawal"
       />
     </template>
     <p
