@@ -23,7 +23,7 @@ interface Gesture {
 export function useScheduleDrag (grid: Ref<HTMLElement | null>, options: GridDragOptions) {
   let gesture: Gesture | undefined
   let blockClick = false
-  const preview = shallowRef<BookingSlot & { id: string, startMinutes: number, endMinutes: number }>()
+  const preview = shallowRef<BookingSlot & { item: ScheduleGridItem, startMinutes: number, endMinutes: number }>()
 
   function updatePreview () {
     const root = grid.value
@@ -45,7 +45,7 @@ export function useScheduleDrag (grid: Ref<HTMLElement | null>, options: GridDra
 
     const endMinutes = startMinutes + duration
     preview.value = {
-      id: item.id,
+      item,
       roomId,
       date: item.date,
       startMinutes,

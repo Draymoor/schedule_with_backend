@@ -1,6 +1,7 @@
 import { computed, type Ref } from 'vue'
 
 import { matchesOriginal, slotFields, slotsOverlap } from '../lib/booking-form.ts'
+import { publicationProblem, publishableBookingIds } from '../lib/booking-publication.ts'
 import { withTimeMinutes } from '../lib/calendar.ts'
 import { useOrganizerMovesStore } from '../stores/organizer-moves.ts'
 import { useSessionStore } from '../stores/session.ts'
@@ -28,6 +29,10 @@ export function useBookingReviewGrid (
     return result
   })
 
+  function eventConflictsFor (slot: BookingSlot, replacesEventId?: string) {
+    return schedule.value?.events.filter(event => event.id !== replacesEventId && slotsOverlap(slot, event)) ?? []
+  }
+
   const requests = computed(() => {
     const dayBookings = bookings.value.filter(booking => booking.date === date.value)
     const proposed = dayBookings.map(booking => {
@@ -36,18 +41,19 @@ export function useBookingReviewGrid (
       const hasStaleMove = !!move && !matchesOriginal(booking, move.original)
       const placement = move && !hasStaleMove ? move.placement : slotFields(booking)
       const original = move?.original ?? { title, ...placement }
-      return { ...booking, ...placement, booking, publicationItem: { id, original, placement }, hasStaleMove }
+      const eventConflicts = eventConflictsFor(placement, booking.replacesEventId)
+      return { ...booking, ...placement, booking, publicationItem: { id, original, placement }, hasStaleMove, eventConflicts }
     })
 
+    const publishable = publishableBookingIds(proposed)
     return proposed.map(request => {
-      const eventConflicts = schedule.value?.events.filter(event => slotsOverlap(request, event)) ?? []
       const bookingConflicts = proposed.filter(other => other.id !== request.id && slotsOverlap(request, other))
-      const conflicts = [...eventConflicts, ...bookingConflicts]
+      const conflicts = [...request.eventConflicts, ...bookingConflicts]
       return {
         ...withTimeMinutes(request),
         conflicts,
         hasConflict: conflicts.length > 0,
-        canPublish: !request.hasStaleMove && eventConflicts.length === 0,
+        canPublish: publishable.has(request.id),
       }
     })
   })
@@ -68,14 +74,16 @@ export function useBookingReviewGrid (
     store.clear(ownerId, 'review')
   }
 
-  function publicationConflict (items: PlacementBatchInput['items']) {
+  function publicationConflict (items: PlacementBatchInput['items'], serverMessage: string) {
+    const selected = []
     for (const { id, original, placement } of items) {
       const booking = bookings.value.find(booking => booking.id === id)
-      if (!matchesOriginal(booking, original)) return `Заявка «${original.title}» изменилась или уже рассмотрена.`
-      const event = schedule.value?.events.find(event => slotsOverlap(event, placement))
-      if (event) return `Заявка «${original.title}» пересекается с мероприятием «${event.title}».`
+      if (!booking || !matchesOriginal(booking, original)) return `Заявка «${original.title}» изменилась или уже рассмотрена.`
+
+      const eventConflicts = eventConflictsFor(placement, booking.replacesEventId)
+      selected.push({ ...booking, ...placement, eventConflicts })
     }
-    return 'Расписание изменилось. Проверьте выбранные заявки.'
+    return publicationProblem(selected) || serverMessage
   }
 
   return { requests, moveCount, outdated, canMove, stage, remove, clear, publicationConflict }

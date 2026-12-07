@@ -1,8 +1,10 @@
 import { computed } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 
+import { scheduleQueryOptions } from './useSchedule.ts'
 import { ApiError, requestJson } from '../api.ts'
 import { weekStart } from '../lib/calendar.ts'
+import { useConnectionStore } from '../stores/connection.ts'
 import { useSessionStore } from '../stores/session.ts'
 
 import type { BookingPublicationResult, PlacementBatchInput } from '../types/schedule.ts'
@@ -10,12 +12,19 @@ import type { BookingPublicationResult, PlacementBatchInput } from '../types/sch
 export function useBookingPublication () {
   const client = useQueryClient()
   const session = useSessionStore()
+  const { markOffline } = useConnectionStore()
   let lastRequest: PlacementBatchInput | undefined
 
-  async function refreshPublication (input: PlacementBatchInput) {
+  async function refreshScheduleWeek (week: string) {
+    const options = scheduleQueryOptions(week, markOffline)
+    await client.cancelQueries({ queryKey: options.queryKey, exact: true })
+    await client.query(options)
+  }
+
+  async function refreshPublication (input: PlacementBatchInput, affectedWeeks?: string[]) {
     const week = weekStart(input.items[0]!.placement.date)
-    await Promise.all([
-      client.invalidateQueries({ queryKey: ['schedule', week], exact: true, refetchType: 'all' }),
+    await Promise.allSettled([
+      ...(affectedWeeks ?? [week]).map(refreshScheduleWeek),
       client.invalidateQueries({ queryKey: ['organizer', 'bookings', week] }),
       client.invalidateQueries({ queryKey: ['organizer', 'bookings', 'count'] }),
       client.invalidateQueries({ queryKey: ['bookings'] }),
@@ -28,7 +37,7 @@ export function useBookingPublication () {
       requestJson<BookingPublicationResult>('/organizer/bookings/publish', { method: 'POST', json: input }),
     networkMode: 'always',
     retry: false,
-    onSuccess: (_result, input) => refreshPublication(input),
+    onSuccess: (result, input) => refreshPublication(input, result.affectedWeeks),
     onError: async (error, input) => {
       if (!(error instanceof ApiError)) return
 
@@ -53,7 +62,12 @@ export function useBookingPublication () {
     }
   }
 
-  const stale = computed(() => mutation.error.value instanceof ApiError && mutation.error.value.status === 409)
+  const conflictMessage = computed(() => {
+    const error = mutation.error.value
+    if (!(error instanceof ApiError) || error.status !== 409) return ''
 
-  return { publish, pending: mutation.isPending, error: mutation.error, stale, reset: mutation.reset }
+    return error.detail || 'Расписание изменилось. Проверьте выбранные заявки.'
+  })
+
+  return { publish, pending: mutation.isPending, error: mutation.error, conflictMessage, reset: mutation.reset }
 }

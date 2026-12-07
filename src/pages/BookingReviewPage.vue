@@ -51,7 +51,7 @@ const publishable = computed(() => {
   return requests.value.filter(request => request.canPublish).length
 })
 
-const { publish, pending, error: publishError, stale, reset } = useBookingPublication()
+const { publish, pending, error: publishError, conflictMessage, reset } = useBookingPublication()
 const publication = shallowRef<typeof requests.value>()
 const conflictNotice = ref('')
 const notice = refAutoReset('', 4000)
@@ -136,10 +136,10 @@ async function confirmPublication (ids: string[]) {
   if (published !== undefined) {
     publication.value = undefined
     notice.value = `Опубликовано ${formatCount(published, 'мероприятие', 'мероприятия', 'мероприятий')}`
-  } else if (stale.value) {
+  } else if (conflictMessage.value) {
     conflictNotice.value = count.value === undefined || !schedule.value || scheduleError.value
       ? 'Не удалось проверить актуальность заявок. Обновите сетку.'
-      : publicationConflict(items)
+      : publicationConflict(items, conflictMessage.value)
     publication.value = undefined
   }
 }

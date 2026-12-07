@@ -58,7 +58,15 @@ const { preview, updatePreview, suppressDragClick } = useScheduleDrag(grid, {
 })
 const previewConflict = computed(() => {
   const slot = preview.value
-  return slot && props.items.some(item => (item.id !== slot.id || !props.canMove?.(item)) && slotsOverlap(slot, item))
+  if (!slot) return false
+
+  const dragged = slot.item
+  const replacesEventId = 'replacesEventId' in dragged ? dragged.replacesEventId : undefined
+  return props.items.some(item => {
+    if (item.id === dragged.id && props.canMove?.(item)) return false
+    if (!('status' in item) && item.id === replacesEventId) return false
+    return slotsOverlap(slot, item)
+  })
 })
 
 const skeletonColumns = Array.from({ length: 3 }, (_, index) => {
@@ -177,7 +185,7 @@ function cardStyle (
             :style="cardStyle(item, lane, group.laneEnds.length)"
             :class="{
               'schedule-grid__card--short': cardHeight(item) < fullCardHeight,
-              'schedule-grid__drag-source': preview?.id === item.id && canMove?.(item),
+              'schedule-grid__drag-source': preview?.item.id === item.id && canMove?.(item),
             }"
             @select="$emit('select', $event)"
             @edit-booking="$emit('editBooking', $event)"

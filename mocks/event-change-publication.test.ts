@@ -62,6 +62,7 @@ test('publishing a change across weeks preserves the event ID and replaces its c
   const change = await propose(source.id, 'Семинар на следующей неделе', { ...study.placement, date })
   const saved = await publish('move', [change])
   assert.equal(saved.statusCode, 200)
+  assert.deepEqual(saved.json(), { publishedCount: 1, affectedWeeks: [weekStart(source.date), weekStart(date)] })
   const oldWeek = await schedule()
   const newWeek = await schedule(date)
   assert.deepEqual(oldWeek, before.filter(event => event.id !== source.id))
@@ -117,7 +118,7 @@ test('publication checks final slots and rejects competing replacements without 
 
   const saved = await publish('batch', [{ ...study, placement: seminarSlot }, move])
   assert.equal(saved.statusCode, 200)
-  assert.deepEqual(saved.json(), { publishedCount: 2 })
+  assert.deepEqual(saved.json(), { publishedCount: 2, affectedWeeks: [weekStart(demoDate)] })
   const updated = await schedule()
   assert.deepEqual(updated.find(event => event.id === seminar.id), { ...seminar, ...move.original })
   const occupying = updated.find(event => event.title === study.original.title)

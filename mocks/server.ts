@@ -78,7 +78,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
   const users = structuredClone(demoUsers).map(user => ({
     ...user,
     submissions: new Map<string, { input: BookingBatchInput; result: BookingBatchResult }>(),
-    publications: new Map<string, PlacementBatchInput>(),
+    publications: new Map<string, { input: PlacementBatchInput; result: BookingPublicationResult }>(),
     eventMoves: new Map<string, PlacementBatchInput>(),
   }))
 
@@ -359,7 +359,7 @@ export function createMockServer (options: FastifyServerOptions = {}) {
     if (!organizer) return reply.code(401).send({ message: 'Для публикации заявок нужно войти' })
     const previous = organizer.publications.get(requestId)
     if (previous) {
-      if (isDeepStrictEqual(previous, input)) return { publishedCount: previous.items.length }
+      if (isDeepStrictEqual(previous.input, input)) return previous.result
       return reply.code(409).send({ message: 'Этот идентификатор уже использован для другой публикации' })
     }
 
@@ -419,8 +419,10 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       occupied.push(event)
     }
 
+    const affectedWeeks = new Set([weekStart(date)])
     for (const { booking, placement, event, source } of selected) {
       if (source) {
+        affectedWeeks.add(weekStart(source.date))
         cancelEventBooking(source)
         Object.assign(source, event)
       } else {
@@ -429,8 +431,10 @@ export function createMockServer (options: FastifyServerOptions = {}) {
       Object.assign(booking, placement, { status: 'confirmed', eventId: event.id })
       originalEventsByBooking.delete(booking.id)
     }
-    organizer.publications.set(requestId, input)
-    return { publishedCount: selected.length }
+
+    const result = { publishedCount: selected.length, affectedWeeks: [...affectedWeeks].sort() }
+    organizer.publications.set(requestId, { input, result })
+    return result
   })
 
   server.get<{

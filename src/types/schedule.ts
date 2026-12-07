@@ -60,6 +60,7 @@ export interface EventMoveResult {
 
 export interface BookingPublicationResult {
   publishedCount: number
+  affectedWeeks: string[]
 }
 
 export interface BookingBatchInput {

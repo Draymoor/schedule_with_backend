@@ -7,12 +7,16 @@ import UiButton from './UiButton.vue'
 import UiIconButton from './UiIconButton.vue'
 import UiSheet from './UiSheet.vue'
 
-import { slotsOverlap } from '../lib/booking-form.ts'
+import { publicationProblem } from '../lib/booking-publication.ts'
 import { formatCount } from '../lib/format-count.ts'
 
-import type { OrganizerBooking, ScheduleRoom } from '../types/schedule.ts'
+import type { OrganizerBooking, ScheduleEvent, ScheduleRoom } from '../types/schedule.ts'
 
-type PublicationBooking = OrganizerBooking & { canPublish: boolean, hasStaleMove: boolean }
+interface PublicationBooking extends OrganizerBooking {
+  canPublish: boolean
+  hasStaleMove: boolean
+  eventConflicts: ScheduleEvent[]
+}
 
 const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{
@@ -29,17 +33,8 @@ const selected = computed(() => props.bookings.filter(booking => booking.canPubl
 const title = computed(() => `Опубликовать ${formatCount(selected.value.length, 'мероприятие', 'мероприятия', 'мероприятий')}`)
 const ordered = computed(() => [...props.bookings].sort((a, b) => Number(b.canPublish) - Number(a.canPublish)))
 
-const overlapMessage = computed(() => {
-  const bookings = selected.value
-  for (const [index, first] of bookings.entries()) {
-    const second = bookings.slice(index + 1).find(other => slotsOverlap(first, other))
-    if (second) {
-      return `«${first.title}» и «${second.title}» пересекаются в одной аудитории. Снимите одну из заявок с публикации.`
-    }
-  }
-  return ''
-})
-const canPublish = computed(() => !props.pending && !props.unavailable && selected.value.length > 0 && !overlapMessage.value)
+const selectionProblem = computed(() => publicationProblem(selected.value))
+const canPublish = computed(() => !props.pending && !props.unavailable && selected.value.length > 0 && !selectionProblem.value)
 
 function toggle (booking: PublicationBooking) {
   if (props.pending || !booking.canPublish) return
@@ -55,6 +50,7 @@ function publicationStatus (booking: PublicationBooking) {
   if (booking.hasStaleMove) return { value: 'draft' as const, label: 'Заявка изменилась' }
   if (!booking.canPublish) return { value: 'collision' as const, label: 'Пересечение' }
   if (excluded.value.has(booking.id)) return { value: 'draft' as const, label: 'Не будет размещена' }
+  if (booking.replacesEventId) return { value: 'confirmed' as const, label: 'Мероприятие будет изменено' }
   return { value: 'confirmed' as const, label: 'Будет размещена' }
 }
 
@@ -84,7 +80,7 @@ function publish () {
     :dismissible="!pending"
   >
     <p class="publication-note">
-      Заявки, пересекающиеся с опубликованными мероприятиями, остаются в очереди
+      Выберите заявки для публикации. Остальные останутся в очереди.
     </p>
 
     <div class="publication-list">
@@ -112,10 +108,10 @@ function publish () {
     </div>
 
     <p
-      v-if="overlapMessage"
+      v-if="selectionProblem"
       class="publication-overlap"
     >
-      {{ overlapMessage }}
+      {{ selectionProblem }}
     </p>
 
     <UiBanner

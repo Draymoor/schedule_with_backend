@@ -54,7 +54,7 @@ test('publishing links each confirmed booking to one public event, including aft
 
   const published = await server.inject({ ...request, cookies: ivan })
   assert.equal(published.statusCode, 200)
-  assert.deepEqual(published.json(), { publishedCount: 2 })
+  assert.deepEqual(published.json(), { publishedCount: 2, affectedWeeks: [weekStart(demoDate)] })
 
   const otherSession = await login(server, 'ivan')
   const retry = await server.inject({ ...request, cookies: otherSession })
@@ -165,7 +165,7 @@ test('public and within-batch overlaps reject every item, while adjacent interva
   const moved = { ...overlapsSeminar, placement: adjacent.placement }
   const accepted = await server.inject({ ...request, cookies, payload: { ...input, items: [first, moved] } })
   assert.equal(accepted.statusCode, 200)
-  assert.deepEqual(accepted.json(), { publishedCount: 2 })
+  assert.deepEqual(accepted.json(), { publishedCount: 2, affectedWeeks: [weekStart(demoDate)] })
 
   const after = await readState(server, cookies)
   assert.deepEqual(after.pending, before.pending.filter(booking => booking.id !== first.id && booking.id !== moved.id))
