@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 
+import CompactEventList from './CompactEventList.vue'
 import ScheduleGrid from './ScheduleGrid.vue'
 import UiButton from './UiButton.vue'
 import UiEmptyState from './UiEmptyState.vue'
@@ -11,6 +12,7 @@ import UiSheet from './UiSheet.vue'
 
 import { useScheduleLayout } from '../composables/useScheduleLayout.ts'
 import { today } from '../lib/calendar.ts'
+import { needsCompactList } from '../lib/schedule-grid.ts'
 import { useSessionStore } from '../stores/session.ts'
 
 import type { ScheduleEvent, ScheduleGridDraft, ScheduleGridItem } from '../types/schedule.ts'
@@ -41,13 +43,15 @@ const filtersOpen = ref(false)
 const filterCount = computed(() => Number(!!search.value.trim()) + Number(!!roomId.value))
 const visibleRooms = computed(() => rooms.value.filter(room => !roomId.value || room.id === roomId.value))
 const visibleItems = computed(() => {
+  const roomIds = new Set(visibleRooms.value.map(room => room.id))
   const query = search.value.trim().toLocaleLowerCase('ru')
   return props.items.filter(item => {
-    if (roomId.value && item.roomId !== roomId.value) return false
+    if (!roomIds.has(item.roomId)) return false
     const text = 'responsible' in item ? `${item.title} ${item.responsible}` : item.title
     return text.toLocaleLowerCase('ru').includes(query)
   })
 })
+const showList = computed(() => needsCompactList(visibleItems.value, visibleRooms.value))
 
 const gridLoading = computed(() => loading.value && !schedule.value && !sessionError.value)
 const empty = computed(() => !!schedule.value && props.itemsReady && !visibleItems.value.length)
@@ -61,8 +65,18 @@ function resetFilters () {
 <template>
   <div class="schedule-toolbar">
     <span>Аудитории</span>
+    <CompactEventList
+      v-if="showList"
+      :date="date"
+      :items="visibleItems"
+      :rooms="visibleRooms"
+      :selected-ids="selectedIds"
+      @select="$emit('select', $event)"
+      @edit-booking="$emit('editBooking', $event)"
+      @edit-draft="$emit('editDraft', $event)"
+    />
     <span
-      v-if="toolbarNote"
+      v-else-if="toolbarNote"
       class="schedule-toolbar__note"
     >{{ toolbarNote }}</span>
     <UiFilterChip

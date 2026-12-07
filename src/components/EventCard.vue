@@ -110,6 +110,8 @@ function selectItem () {
       >{{ bookingLabels[personalStatus] }}</span>
     </template>
 
+    <slot />
+
     <span
       v-if="movable"
       class="event-card__drag-handle"
@@ -124,9 +126,6 @@ function selectItem () {
 
 <style scoped>
 .event-card {
-  position: absolute;
-  left: 4px;
-  right: 4px;
   display: flex;
   flex-direction: column;
   gap: var(--space-4-spacing);

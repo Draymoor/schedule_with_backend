@@ -1,10 +1,11 @@
 .schedule-toolbar {
-  height: 44px;
+  min-height: 44px;
   flex: none;
-  padding: 0 var(--space-16-spacing);
+  padding: 6px var(--space-16-spacing);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-12-spacing);
+  gap: var(--space-4-spacing) var(--space-12-spacing);
   font: var(--typography-label);
   color: var(--color-text-secondary);
 }

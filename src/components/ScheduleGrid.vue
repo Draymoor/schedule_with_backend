@@ -7,6 +7,7 @@ import UiSkeleton from './UiSkeleton.vue'
 import { useScheduleDrag } from '../composables/useScheduleDrag.ts'
 import { slotsOverlap } from '../lib/booking-form.ts'
 import { timeLabel } from '../lib/calendar.ts'
+import { cardHeight, groupRoomItems, hourHeight } from '../lib/schedule-grid.ts'
 
 import type { BookingSlot, ScheduleEvent, ScheduleGridDraft, ScheduleGridItem, ScheduleRoom } from '../types/schedule.ts'
 
@@ -29,7 +30,6 @@ const startHour = computed(() => {
   return Math.floor(firstMinute / 60)
 })
 const endHour = 24
-const hourHeight = 56
 const edgeOffset = 8
 const contentHeight = computed(() => (endHour - startHour.value) * hourHeight + edgeOffset * 2)
 const hours = computed(() => Array.from({ length: endHour - startHour.value + 1 }, (_, index) => startHour.value + index))
@@ -59,29 +59,6 @@ const previewConflict = computed(() => {
   return slot && props.items.some(item => (item.id !== slot.id || !props.canMove?.(item)) && slotsOverlap(slot, item))
 })
 
-interface OverlapGroup {
-  startMinutes: number
-  laneEnds: number[]
-  cards: { item: ScheduleGridItem, lane: number }[]
-}
-
-function groupItems (items: ScheduleGridItem[]) {
-  const groups: OverlapGroup[] = []
-  for (const item of items.sort((a, b) => a.startMinutes - b.startMinutes)) {
-    let group = groups.at(-1)
-    if (!group || group.laneEnds.every(end => end <= item.startMinutes)) {
-      group = { startMinutes: item.startMinutes, laneEnds: [], cards: [] }
-      groups.push(group)
-    }
-
-    const freeLane = group.laneEnds.findIndex(end => end <= item.startMinutes)
-    const lane = freeLane === -1 ? group.laneEnds.length : freeLane
-    group.laneEnds[lane] = item.endMinutes
-    group.cards.push({ item, lane })
-  }
-  return groups
-}
-
 const skeletonColumns = Array.from({ length: 3 }, (_, index) => {
   const staggered = index % 2 === 1
   const hours = staggered ? [11, 15, 19] : [9, 13, 17, 21]
@@ -95,8 +72,7 @@ const columns = computed(() => {
   if (props.loading) return skeletonColumns
 
   return props.rooms.map(room => {
-    const items = props.items.filter(item => item.roomId === room.id)
-    const groups = groupItems(items)
+    const groups = groupRoomItems(props.items, room.id)
     const laneCount = Math.max(1, ...groups.map(group => group.laneEnds.length))
     const minWidth = laneCount === 1 ? 160 : Math.min(320, 64 * (laneCount + 1))
     return { ...room, groups, minWidth, skeletons: [] }
@@ -113,14 +89,14 @@ function timePosition (minutes: number) {
 }
 
 function cardStyle (
-  { startMinutes, endMinutes }: Pick<ScheduleGridItem, 'startMinutes' | 'endMinutes'>,
+  slot: Pick<ScheduleGridItem, 'startMinutes' | 'endMinutes'>,
   lane = 0,
   laneCount = 1
 ) {
   const laneOffset = (index: number) => `calc(4px + (100% - 4px) * ${index / laneCount})`
   return {
-    top: `${timePosition(startMinutes)}px`,
-    height: `${(endMinutes - startMinutes) / 60 * hourHeight - 4}px`,
+    top: `${timePosition(slot.startMinutes)}px`,
+    height: `${cardHeight(slot)}px`,
     left: laneOffset(lane),
     right: laneOffset(laneCount - lane - 1),
   }
@@ -191,6 +167,7 @@ function cardStyle (
           <EventCard
             v-for="{ item, lane } in group.cards"
             :key="`${'status' in item ? item.status : 'event'}:${item.id}`"
+            class="schedule-grid__card"
             :item="item"
             :selected="selectedIds?.has(item.id)"
             :movable="canMove?.(item)"
@@ -278,6 +255,9 @@ function cardStyle (
   position: relative;
   isolation: isolate;
   border-left: 1px solid var(--color-border);
+}
+.schedule-grid__card {
+  position: absolute;
 }
 .schedule-grid__drag-source {
   opacity: 0.4;
