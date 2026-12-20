@@ -1,0 +1,101 @@
+"""Админ-CRUD аудиторий и пользователей, health — раздел 5 плана."""
+import uuid
+
+from sqlalchemy.orm import Session
+
+from ..models import Booking, Event, Room, User
+from ..validation import ApiError
+
+
+def rooms_list(db: Session) -> list[dict]:
+    return [{'id': room.id, 'name': room.name} for room in db.query(Room).order_by(Room.id).all()]
+
+
+def room_create(db: Session, body) -> dict:
+    name = body.get('name') if isinstance(body, dict) else None
+    if not isinstance(name, str) or not name.strip():
+        raise ApiError(400, 'Укажите название аудитории')
+    room = Room(id=str(uuid.uuid4()), name=name.strip())
+    db.add(room)
+    db.commit()
+    return {'id': room.id, 'name': room.name}
+
+
+def room_update(db: Session, room_id: str, body) -> dict:
+    room = db.get(Room, room_id)
+    if room is None:
+        raise ApiError(404, 'Аудитория не найдена')
+    name = body.get('name') if isinstance(body, dict) else None
+    if not isinstance(name, str) or not name.strip():
+        raise ApiError(400, 'Укажите название аудитории')
+    room.name = name.strip()
+    db.commit()
+    return {'id': room.id, 'name': room.name}
+
+
+def room_delete(db: Session, room_id: str) -> None:
+    room = db.get(Room, room_id)
+    if room is None:
+        raise ApiError(404, 'Аудитория не найдена')
+    if db.query(Event).filter(Event.room_id == room_id).count() or \
+            db.query(Booking).filter(Booking.room_id == room_id).count():
+        raise ApiError(409, 'Аудитория используется')
+    db.delete(room)
+    db.commit()
+
+
+def _public(user: User) -> dict:
+    return {'id': user.id, 'login': user.login, 'name': user.name, 'role': user.role,
+            'blocked': user.blocked}
+
+
+def users_list(db: Session) -> list[dict]:
+    return [_public(user) for user in db.query(User).order_by(User.id).all()]
+
+
+def user_create(db: Session, body) -> dict:
+    if not isinstance(body, dict):
+        raise ApiError(400, 'Body must be an object')
+    for field in ('login', 'name', 'role', 'password'):
+        value = body.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise ApiError(400, f'Укажите {field}')
+    if body['role'] not in ('admin', 'user', 'organizer'):
+        raise ApiError(400, 'Неизвестная роль')
+    if db.query(User).filter(User.login == body['login'].strip()).first():
+        raise ApiError(409, 'Логин уже занят')
+    user = User(id=str(uuid.uuid4()), login=body['login'].strip(), name=body['name'].strip(),
+                role=body['role'], password=body['password'], blocked=False)
+    db.add(user)
+    db.commit()
+    return _public(user)
+
+
+def user_update(db: Session, user_id: str, body) -> dict:
+    user = db.get(User, user_id)
+    if user is None:
+        raise ApiError(404, 'Пользователь не найден')
+    if not isinstance(body, dict):
+        raise ApiError(400, 'Body must be an object')
+    if 'role' in body:
+        if body['role'] not in ('admin', 'user', 'organizer'):
+            raise ApiError(400, 'Неизвестная роль')
+        user.role = body['role']
+    if 'blocked' in body:
+        if not isinstance(body['blocked'], bool):
+            raise ApiError(400, 'blocked должен быть логическим значением')
+        user.blocked = body['blocked']
+    db.commit()
+    return _public(user)
+
+
+def user_delete(db: Session, user_id: str) -> None:
+    user = db.get(User, user_id)
+    if user is None:
+        raise ApiError(404, 'Пользователь не найден')
+    if user.role == 'admin' and not user.blocked:
+        active_admins = db.query(User).filter(User.role == 'admin', User.blocked.is_(False)).count()
+        if active_admins <= 1:
+            raise ApiError(409, 'Нельзя удалить последнего активного администратора')
+    db.delete(user)
+    db.commit()

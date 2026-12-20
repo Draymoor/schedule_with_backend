@@ -1,0 +1,29 @@
+[project]
+name = "chronograph-backend"
+version = "0.1.0"
+description = "FastAPI backend for Хронограф"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]",
+    "sqlalchemy>=2",
+    "psycopg[binary]",
+    "pydantic>=2",
+    "alembic",
+]
+
+[tool.setuptools]
+packages = ["server", "server.app", "server.app.api", "server.app.services"]
+package-dir = {server = "server"}
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio",
+    "httpx",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["server/tests"]
+asyncio_mode = "auto"
+pythonpath = ["."]
