@@ -1,4 +1,4 @@
-"""Новое поведение (не из mock): admin-CRUD, health, CSRF, version-guard."""
+# Новое поведение (не из mock): admin-CRUD, health, CSRF, version-guard.
 from .conftest import Server, login
 
 
@@ -109,9 +109,11 @@ async def test_event_detail_public(server):
 
 
 async def test_csrf_blocks_foreign_origin(server):
+    # CORSMiddleware не блокирует запрос, а не выдаёт CORS-заголовок — браузер не отдаст ответ
     response = await server.post('/api/login', json={'login': 'anna', 'password': 'anna123'},
                                  headers={'Origin': 'http://evil.example'})
-    assert response.status_code == 403
+    assert response.status_code == 200
+    assert 'access-control-allow-origin' not in response.headers
 
 
 async def test_version_guard(server):

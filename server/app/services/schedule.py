@@ -1,4 +1,4 @@
-"""Перенос бизнес-логики mocks/server.ts. dict-формы записей совпадают с ScheduleEvent/ScheduleBooking."""
+# Словари событий и заявок, общие операции над ними.
 from sqlalchemy.orm import Session
 
 from ..models import Booking, Event, OrganizerEventCreation, OrganizerEventMove, User, UserPublication, UserSubmission
@@ -93,7 +93,7 @@ def _retry_lookup(db: Session, model, user_id: str, request_id: str):
 
 
 def retry_or_conflict(db: Session, model, user_id: str, request_id: str, body: dict, message: str, with_result: bool = True):
-    """Возвращает сохранённый snapshot или None; при несовпадении body — 409."""
+    # Возвращает сохранённый snapshot или None; при несовпадении body — 409.
     previous = _retry_lookup(db, model, user_id, request_id)
     if previous is None:
         return None

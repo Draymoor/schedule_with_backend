@@ -1,4 +1,4 @@
-"""Перенос mocks/booking-placement.test.ts."""
+# Перенос mocks/booking-placement.test.ts.
 import pytest
 
 from .conftest import DEMO_DATE, Server, login, publication_item, shift_date, week_start

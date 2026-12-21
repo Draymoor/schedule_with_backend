@@ -1,6 +1,7 @@
-"""Админ-CRUD аудиторий и пользователей, health — раздел 5 плана."""
+# Админ-CRUD аудиторий и пользователей.
 import uuid
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Booking, Event, Room, User
@@ -53,6 +54,11 @@ def users_list(db: Session) -> list[dict]:
     return [_public(user) for user in db.query(User).order_by(User.id).all()]
 
 
+def hash_password(password: str) -> str:
+    import bcrypt
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+
 def user_create(db: Session, body) -> dict:
     if not isinstance(body, dict):
         raise ApiError(400, 'Body must be an object')
@@ -65,9 +71,13 @@ def user_create(db: Session, body) -> dict:
     if db.query(User).filter(User.login == body['login'].strip()).first():
         raise ApiError(409, 'Логин уже занят')
     user = User(id=str(uuid.uuid4()), login=body['login'].strip(), name=body['name'].strip(),
-                role=body['role'], password=body['password'], blocked=False)
+                role=body['role'], password_hash=hash_password(body['password']), blocked=False)
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise ApiError(409, 'Логин уже занят')
     return _public(user)
 
 

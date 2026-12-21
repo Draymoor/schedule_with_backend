@@ -1,4 +1,4 @@
-"""Перенос mocks/server.test.ts (демо-данные на Sunday, January 3 in Moscow)."""
+# Перенос mocks/server.test.ts (демо-данные на Sunday, January 3 in Moscow).
 import pytest
 
 from .conftest import Server, login
@@ -10,13 +10,15 @@ WEEK_LATER = '2027-01-11'
 
 @pytest.fixture
 async def frozen_server(tmp_path):
-    """Сид с demoDate = 2027-01-03 (Sunday), как в server.test.ts."""
+    # Сид с demoDate = 2027-01-03 (Sunday), как в server.test.ts.
     from server.app.main import create_app
-    app = create_app(f"sqlite:///{tmp_path / 'frozen.db'}", seed=True,
-                     demo_date='2027-01-03', tomorrow='2027-01-04')
+    from server.seed import seed_all
+    app = create_app(f"sqlite:///{tmp_path / 'frozen.db'}", create_tables=True)
+    with app.state.Session() as db:
+        seed_all(db, '2027-01-03', '2027-01-04')
     srv = Server(app)
     yield srv
-    await srv.client.aclose()
+    await srv.aclose()
 
 
 async def test_schedule_is_public_and_week_includes_sunday(frozen_server):

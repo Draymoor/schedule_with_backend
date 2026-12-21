@@ -1,4 +1,4 @@
-"""Правила интервалов — зеркало src/lib/booking-form.ts + src/lib/calendar.ts."""
+# Правила дат и интервалов.
 import re
 from datetime import date as Date
 
@@ -12,7 +12,7 @@ def ApiError(status: int, message: str):
 
 
 def local_date(value: str) -> Date | None:
-    """luxon localDate: валидная дата YYYY-MM-DD (без «2027-02-29»)."""
+    # Валидная дата YYYY-MM-DD, без 2027-02-29.
     if not isinstance(value, str) or not DATE_RE.fullmatch(value):
         return None
     try:
@@ -29,7 +29,7 @@ def week_start(value: str) -> str | None:
 
 
 def time_minutes(value) -> int | None:
-    """luxon timeMinutes: '24:00' -> 1440; строго HH:mm, часы/минуты < 60/24."""
+    # HH:mm в минутах; '24:00' -> 1440
     if not isinstance(value, str) or not CLOCK_RE.fullmatch(value):
         return None
     hours, minutes = int(value[:2]), int(value[3:])
@@ -41,7 +41,7 @@ def time_minutes(value) -> int | None:
 
 
 def validate_slot(value, *, need_title: bool):
-    """Валидация bookingSlot/bookingEdit. Возвращает (clean, error_message)."""
+    # Валидация интервала: (clean, error_message).
     if not isinstance(value, dict):
         return None, 'Укажите название мероприятия'
 

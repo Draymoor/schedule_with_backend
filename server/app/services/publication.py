@@ -1,4 +1,4 @@
-"""Заявки организатора: очередь, счётчик, перенос, отклонение, публикация — перенос mocks/server.ts."""
+# Заявки организатора.
 from sqlalchemy.orm import Session
 
 from ..models import Booking, BookingEventSnapshot, Event, OrganizerEventMove, Room, User, UserPublication
@@ -128,7 +128,6 @@ def publish(db: Session, organizer: User, body) -> dict:
     prepared = []
     for booking, item, source in selected:
         if source is not None:
-            # мутация существующего события: id сохраняется (mock: Object.assign(source, event))
             prepared.append((booking, item, source, week_start(source.date), None))
             source.date = item['placement']['date']
             source.room_id = item['placement']['roomId']

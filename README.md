@@ -229,6 +229,9 @@ pnpm server   # uvicorn на http://127.0.0.1:3001
 - `DATABASE_URL` — строка подключения SQLAlchemy. По умолчанию
   `postgresql+psycopg://postgres@127.0.0.1:5432/schedule`. Для разработки можно
   использовать SQLite: `DATABASE_URL=sqlite:///dev.db`.
+- `CORS_ORIGINS` — origin'ы через запятую (по умолчанию dev-сервер Vite).
+- `COOKIE_SECURE=true` — куки с флагом `Secure` (продакшен за HTTPS).
+- `MAX_BODY_BYTES` — лимит размера тела запроса (по умолчанию 1 МиБ; больше — `413`).
 
 Миграции — Alembic (`server/alembic.ini`, ревизия `initial`):
 
@@ -238,9 +241,10 @@ PYTHONPATH=.. ../.venv/Scripts/python -m alembic upgrade head
 PYTHONPATH=.. ../.venv/Scripts/python seed.py   # демо-данные
 ```
 
-Сессии хранятся в памяти процесса (one session per user); данные — в БД.
-Все ответы содержат `Cache-Control: no-store`; для POST/PATCH/PUT/DELETE с чужим
-`Origin` — `403`; заголовок `X-API-Version`, отличный от `1.0`, — `400`.
+Сессии хранятся в БД (таблица `sessions`, one session per user); пароли — bcrypt-хеши.
+Схема БД создаётся миграциями Alembic (`create_all` — только в тестах).
+Все ответы содержат `Cache-Control: no-store`; чужой `Origin` просто не получает
+CORS-заголовки (браузер не отдаст ответ); заголовок `X-API-Version`, отличный от `1.0`, — `400`.
 
 Дополнительные маршруты (кроме 18 контракжных):
 

@@ -1,4 +1,4 @@
-"""Перенос mocks/event-creation.test.ts."""
+# Перенос mocks/event-creation.test.ts.
 from .conftest import DEMO_DATE, login, week_start
 
 ROUTE = '/api/organizer/events'

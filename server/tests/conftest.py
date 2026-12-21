@@ -1,4 +1,4 @@
-"""Фикстуры pytest: приложение на SQLite + сид; httpx-клиент с сессиями."""
+# Фикстуры pytest: приложение на SQLite + сид; httpx-клиент с сессиями.
 import os
 import sys
 import pytest
@@ -8,7 +8,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..',
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 
 from server.app.main import create_app  # noqa: E402
-from server.app.services import sessions  # noqa: E402
 from server.seed import DEMO_DATE, TOMORROW  # noqa: E402
 
 
@@ -28,6 +27,10 @@ class Server:
         self.app = app
         self.cookies: dict = {}  # «браузер»: cookies живут на клиенте, не в аргументе запроса
         self.client = AsyncClient(transport=ASGITransport(app=app), base_url='http://test')
+
+    async def aclose(self):
+        # ASGITransport не запускает lifespan сам — завершаем вручную (engine.dispose)
+        await self.client.aclose()
 
     @staticmethod
     def _cookie_header(cookies):
@@ -68,11 +71,13 @@ class Server:
 
 @pytest.fixture
 async def server(tmp_path):
-    sessions.reset_sessions()
-    app = create_app(f"sqlite:///{tmp_path / 'test.db'}", seed=True)
+    from server.seed import seed_all
+    app = create_app(f"sqlite:///{tmp_path / 'test.db'}", create_tables=True)
+    with app.state.Session() as db:
+        seed_all(db)
     srv = Server(app)
     yield srv
-    await srv.client.aclose()
+    await srv.aclose()
 
 
 async def login(srv: Server, name: str = 'anna'):

@@ -1,4 +1,4 @@
-"""Мероприятия организатора: создание, правка, перенос, отмена — перенос mocks/server.ts."""
+# Мероприятия организатора.
 import uuid
 
 from sqlalchemy.orm import Session

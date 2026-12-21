@@ -1,4 +1,4 @@
-"""Перенос mocks/event-change-publication.test.ts."""
+# Перенос mocks/event-change-publication.test.ts.
 from .conftest import DEMO_DATE, login, publication_item, shift_date, week_start
 from server.seed import TOMORROW
 

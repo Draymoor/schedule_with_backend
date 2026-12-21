@@ -91,13 +91,15 @@ async def test_moving_booking_updates_weeks_and_repeat_save_single_entry(server)
 async def test_confirmed_booking_is_readable_but_not_editable(server, tmp_path):
     from server.app.main import create_app
     from .conftest import Server
-    app = create_app(f"sqlite:///{tmp_path / 'confirmed.db'}", seed=True)
-    srv = Server(app)
+    from server.seed import seed_all
+    app = create_app(f"sqlite:///{tmp_path / 'confirmed.db'}", create_tables=True)
     with app.state.Session() as db:
+        seed_all(db)
         from server.app.models import Booking
         booking = db.get(Booking, BOOKING_ID)
         booking.status = 'confirmed'
         db.commit()
+    srv = Server(app)
 
     cookies = await login(srv)
     detail = await srv.get(URL, cookies=cookies)

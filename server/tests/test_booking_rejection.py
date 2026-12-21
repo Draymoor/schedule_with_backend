@@ -1,4 +1,4 @@
-"""Перенос mocks/booking-rejection.test.ts."""
+# Перенос mocks/booking-rejection.test.ts.
 from .conftest import DEMO_DATE, login, publication_item, shift_date, week_start
 
 ID = 'study-group'

@@ -1,4 +1,4 @@
-"""Перенос mocks/session.test.ts."""
+# Перенос mocks/session.test.ts.
 from .conftest import DEMO_DATE, TOMORROW, Server, login, week_start
 
 DEMO_WEEK = week_start(DEMO_DATE)
@@ -95,5 +95,9 @@ async def test_login_rotates_session_without_affecting_other_browsers(server):
 async def test_new_instance_does_not_accept_previous_sessions(server, tmp_path):
     from server.app.main import create_app
     _, cookies = await _login(server, 'anna')
-    restarted = Server(create_app(f"sqlite:///{tmp_path / 'restarted.db'}", seed=True))
+    from server.seed import seed_all
+    restarted_app = create_app(f"sqlite:///{tmp_path / 'restarted.db'}", create_tables=True)
+    with restarted_app.state.Session() as db:
+        seed_all(db)
+    restarted = Server(restarted_app)
     assert (await restarted.get('/api/session', cookies=cookies)).json() == {'user': None}

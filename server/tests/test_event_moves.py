@@ -1,4 +1,4 @@
-"""Перенос mocks/event-moves.test.ts."""
+# Перенос mocks/event-moves.test.ts.
 from .conftest import DEMO_DATE, login, publication_item, shift_date, week_start
 
 REQUEST = {'method': 'POST', 'url': '/api/organizer/events/move'}

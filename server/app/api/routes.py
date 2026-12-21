@@ -1,12 +1,16 @@
-"""HTTP-роуты: тонкие обработчики над сервисами. Контракт — mocks/server.ts."""
+# HTTP-роуты.
+from typing import Any
 from urllib.parse import parse_qsl
 
-from fastapi import APIRouter, Depends, Request
+import bcrypt
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..db import get_session
 from ..models import Event
+from ..config import COOKIE_SECURE
 from ..models import Booking, Room, User
 from ..services import admin, bookings, events, publication, sessions
 from ..services.schedule import booking_dict, event_dict, pending_count
@@ -21,7 +25,7 @@ def _query(request: Request) -> list[tuple[str, str]]:
 
 
 def _check_week_query(request: Request, required: bool):
-    """weekQueryRoute: ровно один параметр weekStart; валидный понедельник либо 400."""
+    # Ровно один параметр weekStart: валидный понедельник либо 400.
     pairs = _query(request)
     keys = [key for key, _ in pairs]
     if len(keys) != len(set(keys)):
@@ -40,9 +44,14 @@ def _check_week_query(request: Request, required: bool):
     return value
 
 
-def _body(request: Request):
-    # mock читает request.body без strict-типов: не-объекты (в т.ч. null) проходят дальше
-    return request.state.json_body
+def _body(request: Request) -> Any:
+    return getattr(request.state, 'json_body', None)
+
+
+def verify_api_version(request: Request) -> None:
+    version = request.headers.get('x-api-version')
+    if version is not None and version != '1.0':
+        raise ApiError(400, 'Несовпадение версий API')
 
 
 def _require_user(request: Request, db: Session):
@@ -75,36 +84,36 @@ def _session_response(user) -> dict:
         'id': user.id, 'login': user.login, 'name': user.name, 'role': user.role}}
 
 
-@router.get('/api/session')
+@router.get('/api/session', dependencies=[Depends(verify_api_version)])
 def get_session_route(request: Request, db: Session = Depends(get_session)):
     return _session_response(sessions.current_user(request, db))
 
 
-@router.post('/api/login')
-def login_route(request: Request, db: Session = Depends(get_session)):
+@router.post('/api/login', dependencies=[Depends(verify_api_version)])
+def login_route(request: Request, response: Response, db: Session = Depends(get_session)):
     body = _body(request)
     sessions.check_login_schema(body)
-    user = db.query(User).filter(
-        User.login == body.get('login'),
-        User.password == body.get('password'),
-    ).first()
-    if user is None or user.blocked:
+    user = db.query(User).filter(User.login == body.get('login')).first()
+    if user is None or user.blocked or not bcrypt.checkpw(
+            body['password'].encode(), user.password_hash.encode()):
         return JSONResponse({'message': 'Неверный логин или пароль'}, status_code=401)
-    session_id = sessions.login(user)
+    session_id = sessions.login(db, user)
     response = JSONResponse(_session_response(user))
-    response.set_cookie(SESSION_COOKIE, session_id, httponly=True, samesite='lax', path='/')
+    response.set_cookie(SESSION_COOKIE, session_id, httponly=True, samesite='lax',
+                        path='/', secure=COOKIE_SECURE)
     return response
 
 
-@router.post('/api/logout')
-def logout_route(request: Request):
-    logout(request.cookies.get(SESSION_COOKIE))
+@router.post('/api/logout', dependencies=[Depends(verify_api_version)])
+def logout_route(request: Request, response: Response, db: Session = Depends(get_session)):
+    logout(db, request.cookies.get(SESSION_COOKIE))
     response = JSONResponse({'user': None})
-    response.set_cookie(SESSION_COOKIE, '', httponly=True, samesite='lax', path='/')
+    response.set_cookie(SESSION_COOKIE, '', httponly=True, samesite='lax', path='/',
+                        secure=COOKIE_SECURE)
     return response
 
 
-@router.get('/api/schedule')
+@router.get('/api/schedule', dependencies=[Depends(verify_api_version)])
 def schedule_route(request: Request, db: Session = Depends(get_session)):
     week = _check_week_query(request, required=True)
     rooms = [{'id': room.id, 'name': room.name} for room in db.query(Room).order_by(Room.id).all()]
@@ -118,7 +127,7 @@ def _week_start(value: str) -> str:
     return date.fromordinal(date.toordinal() - date.weekday()).isoformat()
 
 
-@router.get('/api/me/bookings')
+@router.get('/api/me/bookings', dependencies=[Depends(verify_api_version)])
 def me_bookings_list(request: Request, db: Session = Depends(get_session)):
     user = _require_user(request, db)
     week = _check_week_query(request, required=False)
@@ -131,13 +140,13 @@ def me_bookings_list(request: Request, db: Session = Depends(get_session)):
     return [booking_dict(booking) for booking in bookings_list if _week_start(booking.date) == week]
 
 
-@router.post('/api/me/bookings', status_code=201)
+@router.post('/api/me/bookings', status_code=201, dependencies=[Depends(verify_api_version)])
 def me_bookings_submit(request: Request, db: Session = Depends(get_session)):
     user = _require_user(request, db)
     return bookings.submit(db, user, _body(request))
 
 
-@router.get('/api/me/bookings/{booking_id}')
+@router.get('/api/me/bookings/{booking_id}', dependencies=[Depends(verify_api_version)])
 def me_booking_detail(request: Request, booking_id: str, db: Session = Depends(get_session)):
     user = sessions.current_user(request, db)
     if not user:
@@ -149,7 +158,7 @@ def me_booking_detail(request: Request, booking_id: str, db: Session = Depends(g
     return {'booking': booking_dict(booking), 'rooms': rooms}
 
 
-@router.patch('/api/me/bookings/{booking_id}')
+@router.patch('/api/me/bookings/{booking_id}', dependencies=[Depends(verify_api_version)])
 def me_booking_edit(request: Request, booking_id: str, db: Session = Depends(get_session)):
     user = sessions.current_user(request, db)
     if not user:
@@ -157,7 +166,7 @@ def me_booking_edit(request: Request, booking_id: str, db: Session = Depends(get
     return bookings.edit(db, user, booking_id, _body(request))
 
 
-@router.post('/api/me/bookings/{booking_id}/withdraw')
+@router.post('/api/me/bookings/{booking_id}/withdraw', dependencies=[Depends(verify_api_version)])
 def me_booking_withdraw(request: Request, booking_id: str, db: Session = Depends(get_session)):
     user = sessions.current_user(request, db)
     if not user:
@@ -165,19 +174,19 @@ def me_booking_withdraw(request: Request, booking_id: str, db: Session = Depends
     return bookings.withdraw(db, user, booking_id, _body(request))
 
 
-@router.post('/api/organizer/events', status_code=201)
+@router.post('/api/organizer/events', status_code=201, dependencies=[Depends(verify_api_version)])
 def organizer_event_create(request: Request, db: Session = Depends(get_session)):
     _require_organizer(request, db)
     return events.create(db, sessions.current_user(request, db), _body(request))
 
 
-@router.post('/api/organizer/events/move')
+@router.post('/api/organizer/events/move', dependencies=[Depends(verify_api_version)])
 def organizer_event_move(request: Request, db: Session = Depends(get_session)):
     organizer = _require_organizer(request, db)
     return events.move(db, organizer, _body(request))
 
 
-@router.get('/api/events/{event_id}')
+@router.get('/api/events/{event_id}', dependencies=[Depends(verify_api_version)])
 def event_detail(event_id: str, db: Session = Depends(get_session)):
     event = db.get(Event, event_id)
     if event is None:
@@ -185,102 +194,101 @@ def event_detail(event_id: str, db: Session = Depends(get_session)):
     return event_dict(event)
 
 
-@router.patch('/api/organizer/events/{event_id}')
+@router.patch('/api/organizer/events/{event_id}', dependencies=[Depends(verify_api_version)])
 def organizer_event_edit(request: Request, event_id: str, db: Session = Depends(get_session)):
     _require_organizer(request, db)
     return events.edit(db, event_id, _body(request))
 
 
-@router.post('/api/organizer/events/{event_id}/cancel')
+@router.post('/api/organizer/events/{event_id}/cancel', dependencies=[Depends(verify_api_version)])
 def organizer_event_cancel(request: Request, event_id: str, db: Session = Depends(get_session)):
     _require_organizer(request, db)
     return events.cancel(db, event_id, _body(request))
 
 
-@router.get('/api/organizer/bookings')
+@router.get('/api/organizer/bookings', dependencies=[Depends(verify_api_version)])
 def organizer_bookings_list(request: Request, db: Session = Depends(get_session)):
     _require_organizer(request, db)
     week = _check_week_query(request, required=True)
     return publication.incoming(db, week)
 
 
-@router.get('/api/organizer/bookings/count')
+@router.get('/api/organizer/bookings/count', dependencies=[Depends(verify_api_version)])
 def organizer_bookings_count(request: Request, db: Session = Depends(get_session)):
     _require_organizer(request, db)
     return {'count': pending_count(db)}
 
 
-@router.post('/api/organizer/bookings/publish')
+@router.post('/api/organizer/bookings/publish', dependencies=[Depends(verify_api_version)])
 def organizer_bookings_publish(request: Request, db: Session = Depends(get_session)):
     organizer = _require_organizer(request, db)
     return publication.publish(db, organizer, _body(request))
 
 
-@router.patch('/api/organizer/bookings/{booking_id}/placement')
+@router.patch('/api/organizer/bookings/{booking_id}/placement', dependencies=[Depends(verify_api_version)])
 def organizer_booking_placement(request: Request, booking_id: str, db: Session = Depends(get_session)):
     _require_organizer(request, db)
     return publication.placement(db, booking_id, _body(request))
 
 
-@router.post('/api/organizer/bookings/{booking_id}/reject')
+@router.post('/api/organizer/bookings/{booking_id}/reject', dependencies=[Depends(verify_api_version)])
 def organizer_booking_reject(request: Request, booking_id: str, db: Session = Depends(get_session)):
     _require_organizer(request, db)
     return publication.reject(db, booking_id, _body(request))
 
 
-@router.get('/api/rooms')
+@router.get('/api/rooms', dependencies=[Depends(verify_api_version)])
 def rooms_list(request: Request, db: Session = Depends(get_session)):
     _require_admin(request, db)
     return admin.rooms_list(db)
 
 
-@router.post('/api/rooms', status_code=201)
+@router.post('/api/rooms', status_code=201, dependencies=[Depends(verify_api_version)])
 def room_create(request: Request, db: Session = Depends(get_session)):
     _require_admin(request, db)
     return admin.room_create(db, _body(request))
 
 
-@router.patch('/api/rooms/{room_id}')
+@router.patch('/api/rooms/{room_id}', dependencies=[Depends(verify_api_version)])
 def room_update(request: Request, room_id: str, db: Session = Depends(get_session)):
     _require_admin(request, db)
     return admin.room_update(db, room_id, _body(request))
 
 
-@router.delete('/api/rooms/{room_id}')
+@router.delete('/api/rooms/{room_id}', dependencies=[Depends(verify_api_version)])
 def room_delete(request: Request, room_id: str, db: Session = Depends(get_session)):
     _require_admin(request, db)
     admin.room_delete(db, room_id)
     return JSONResponse(None, status_code=204)
 
 
-@router.get('/api/users')
+@router.get('/api/users', dependencies=[Depends(verify_api_version)])
 def users_list(request: Request, db: Session = Depends(get_session)):
     _require_admin(request, db)
     return admin.users_list(db)
 
 
-@router.post('/api/users')
+@router.post('/api/users', dependencies=[Depends(verify_api_version)])
 def user_create(request: Request, db: Session = Depends(get_session)):
     _require_admin(request, db)
     return JSONResponse(admin.user_create(db, _body(request)), status_code=201)
 
 
-@router.patch('/api/users/{user_id}')
+@router.patch('/api/users/{user_id}', dependencies=[Depends(verify_api_version)])
 def user_update(request: Request, user_id: str, db: Session = Depends(get_session)):
     _require_admin(request, db)
     return admin.user_update(db, user_id, _body(request))
 
 
-@router.delete('/api/users/{user_id}')
+@router.delete('/api/users/{user_id}', dependencies=[Depends(verify_api_version)])
 def user_delete(request: Request, user_id: str, db: Session = Depends(get_session)):
     _require_admin(request, db)
     admin.user_delete(db, user_id)
     return JSONResponse(None, status_code=204)
 
 
-@router.get('/api/health')
+@router.get('/api/health', dependencies=[Depends(verify_api_version)])
 def health(db: Session = Depends(get_session)):
-    from sqlalchemy import text
     try:
         db.execute(text('SELECT 1'))
     except Exception:

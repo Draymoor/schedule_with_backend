@@ -1,4 +1,4 @@
-"""Заявки пользователя: /api/me/bookings — перенос mocks/server.ts."""
+# Заявки пользователя.
 import uuid
 
 from sqlalchemy.orm import Session

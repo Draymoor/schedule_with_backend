@@ -1,4 +1,4 @@
-"""Перенос mocks/booking-batch.test.ts."""
+# Перенос mocks/booking-batch.test.ts.
 import pytest
 
 from .conftest import DEMO_DATE, Server, login, shift_date, week_start
@@ -123,7 +123,11 @@ async def test_retries_are_scoped_to_server_instance(server, tmp_path):
     assert first.status_code == 201
     bookings = first.json()['bookings']
 
-    restarted = Server(create_app(f"sqlite:///{tmp_path / 'restart.db'}", seed=True))
+    from server.seed import seed_all
+    restarted_app = create_app(f"sqlite:///{tmp_path / 'restart.db'}", create_tables=True)
+    with restarted_app.state.Session() as db:
+        seed_all(db)
+    restarted = Server(restarted_app)
     new_session = await login(restarted)
     after_restart = await restarted.post(URL, cookies=new_session, json=INPUT)
     assert after_restart.status_code == 201

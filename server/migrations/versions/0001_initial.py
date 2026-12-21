@@ -25,10 +25,17 @@ def upgrade() -> None:
     sa.Column('login', sa.String(), nullable=False),
     sa.Column('name', sa.String(), nullable=False),
     sa.Column('role', sa.String(), nullable=False),
-    sa.Column('password', sa.String(), nullable=False),
+    sa.Column('password_hash', sa.String(), nullable=False),
     sa.Column('blocked', sa.Boolean(), nullable=False),
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('login')
+    )
+    op.create_table('sessions',
+    sa.Column('id', sa.String(), nullable=False),
+    sa.Column('user_id', sa.String(), nullable=False),
+    sa.Column('created_at', sa.String(), nullable=False),
+    sa.ForeignKeyConstraint(['user_id'], ['users.id'], ),
+    sa.PrimaryKeyConstraint('id')
     )
     op.create_table('bookings',
     sa.Column('id', sa.String(), nullable=False),
@@ -108,5 +115,6 @@ def downgrade() -> None:
     op.drop_table('events')
     op.drop_table('bookings')
     op.drop_table('users')
+    op.drop_table('sessions')
     op.drop_table('rooms')
     # ### end Alembic commands ###

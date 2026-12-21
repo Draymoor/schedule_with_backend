@@ -18,7 +18,7 @@ class User(Base):
     login: Mapped[str] = mapped_column(String, unique=True)
     name: Mapped[str] = mapped_column(String)
     role: Mapped[str] = mapped_column(String)
-    password: Mapped[str] = mapped_column(String)
+    password_hash: Mapped[str] = mapped_column(String)
     blocked: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -85,9 +85,15 @@ class OrganizerEventMove(Base):
     body_json: Mapped[dict] = mapped_column(JSON)
 
 
-class BookingEventSnapshot(Base):
-    """Snapshot of the source event for change requests (mock: originalEventsByBooking)."""
+class Session(Base):
+    __tablename__ = 'sessions'
 
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey('users.id'))
+    created_at: Mapped[str] = mapped_column(String)
+
+
+class BookingEventSnapshot(Base):
     __tablename__ = 'booking_event_snapshots'
 
     booking_id: Mapped[str] = mapped_column(ForeignKey('bookings.id'), primary_key=True)

@@ -1,9 +1,10 @@
-"""Демо-данные как в mocks/data.ts; даты демо-дня фиксируются при импорте."""
+# Демо-данные.
 from datetime import date as Date, timedelta
 
 from sqlalchemy.orm import Session
 
 from server.app.models import Booking, Event, Room, User
+from server.app.services.admin import hash_password
 
 DEMO_DATE = Date.today().isoformat()
 TOMORROW = (Date.today() + timedelta(days=1)).isoformat()
@@ -30,9 +31,8 @@ def seed_all(db: Session, demo_date: str | None = None, tomorrow: str | None = N
     for room_id, name in ROOMS:
         db.add(Room(id=room_id, name=name))
     for user_id, login, name, role, password in USERS:
-        db.add(User(id=user_id, login=login, name=name, role=role, password=password, blocked=False))
-    # SQLAlchemy 2.1.10 сортирует вставку не по FK (баг топосорта), поэтому
-    # коммитим слоями: rooms/users → events → bookings.
+        db.add(User(id=user_id, login=login, name=name, role=role,
+                    password_hash=hash_password(password), blocked=False))
     db.commit()
 
     events = [

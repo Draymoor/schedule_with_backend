@@ -1,4 +1,4 @@
-"""Перенос mocks/organizer-bookings.test.ts."""
+# Перенос mocks/organizer-bookings.test.ts.
 import pytest
 
 from .conftest import DEMO_DATE, Server, login, shift_date, week_start
@@ -12,7 +12,10 @@ COUNT_URL = f'{ROUTE}/count'
 @pytest.fixture
 async def seeded_server(tmp_path):
     from server.app.main import create_app
-    app = create_app(f"sqlite:///{tmp_path / 'org.db'}", seed=True)
+    from server.seed import seed_all
+    app = create_app(f"sqlite:///{tmp_path / 'org.db'}", create_tables=True)
+    with app.state.Session() as db:
+        seed_all(db)
     srv = Server(app)
     yield srv
     await srv.aclose()
